@@ -37,28 +37,28 @@ class KlistUtil {
     init() {
         dateFormatter.locale = Locale(identifier: "en_US")
         dateFormatter.dateFormat = "yyyyMMddHHmmss"
-        realm = defaults.string(forKey: "KerberosRealm") ?? ""
+        realm = UserDefaults.standard.string(forKey: "KerberosRealm") ?? ""
     }
 
     func getTicketJSON() {
 
-        realm = defaults.string(forKey: "KerberosRealm") ?? ""
-        myLogger.logit(.debug, message:"Looking for tickets using realm: " + realm )
+        realm = UserDefaults.standard.string(forKey: "KerberosRealm") ?? ""
+        myLogger.log(.debug, "Looking for tickets using realm: " + realm )
         dateFormatter.dateFormat = "yyyyMMddHHmmss"
         var rawJSON = cliTask("/usr/bin/klist --json")
         rawJSON = rawJSON.replacingOccurrences(of: "\\ ", with: " ")
-        myLogger.logit(.debug, message: "Raw ticket cache: " + String(rawJSON))
+        myLogger.log(.debug,  "Raw ticket cache: " + String(rawJSON))
         rawTicket = rawJSON.data(using: String.Encoding.utf8)!
         if returnAllTickets().contains("cache") {
             if returnAllTickets().contains("@" + realm ) {
-                myLogger.logit(.base, message:"Ticket found for domain: " + realm)
+                myLogger.log(.base, "Ticket found for domain: " + realm)
                 state = true
             } else {
-                myLogger.logit(.base, message:"No ticket found for domain: " + realm)
+                myLogger.log(.base, "No ticket found for domain: " + realm)
                 state = false
             }
         } else {
-            myLogger.logit(.base, message:"No tickets found.")
+            myLogger.log(.base, "No tickets found.")
             state = false
         }
     }
@@ -71,21 +71,21 @@ class KlistUtil {
 
         let rawCache = rawJSON.data(using: String.Encoding.utf8)!
         if returnAllTickets().contains("cache") {
-            myLogger.logit(.base, message:"Tickets found.")
-            if returnAllTickets().contains("@" + defaults.string(forKey: "KerberosRealm")!) {
-                myLogger.logit(.base, message:"Ticket found for domain: " + defaults.string(forKey: "KerberosRealm")!)
+            myLogger.log(.base, "Tickets found.")
+            if returnAllTickets().contains("@" + UserDefaults.standard.string(forKey: "KerberosRealm")!) {
+                myLogger.log(.base, "Ticket found for domain: " + UserDefaults.standard.string(forKey: "KerberosRealm")!)
                 state = true
-                defaults.set(state, forKey: Preferences.signedIn)
+                UserDefaults.standard.set(state, forKey: Preferences.signedIn)
 
             } else {
-                myLogger.logit(.base, message:"No ticket found for domain: " + defaults.string(forKey: "KerberosRealm")!)
+                myLogger.log(.base, "No ticket found for domain: " + UserDefaults.standard.string(forKey: "KerberosRealm")!)
                 state = false
-                defaults.set(state, forKey: Preferences.signedIn)
+                UserDefaults.standard.set(state, forKey: Preferences.signedIn)
             }
         } else {
-            myLogger.logit(.base, message:"No tickets found.")
+            myLogger.log(.base, "No tickets found.")
             state = false
-            defaults.set(state, forKey: Preferences.signedIn)
+            UserDefaults.standard.set(state, forKey: Preferences.signedIn)
         }
     }
 
@@ -108,39 +108,39 @@ class KlistUtil {
                 principal = jsonDict?["principal"] as! String
                 
                 if principal.contains("$@") {
-                    myLogger.logit(.base, message: "Found kerberos ticket for machine account. Removing.")
+                    myLogger.log(.base,  "Found kerberos ticket for machine account. Removing.")
                     // kill it with fire
                     cliTask("/usr/bin/kdestroy")
                     getDetails()
                 }
 
-                short = principal.replacingOccurrences(of: "@" + defaults.string(forKey: "KerberosRealm")!, with: "").trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+                short = principal.replacingOccurrences(of: "@" + UserDefaults.standard.string(forKey: "KerberosRealm")!, with: "").trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
                 state = false
 
                 if let tickets = jsonDict?["tickets"] as? [[String: AnyObject]] {
                     for ticket in tickets {
-                        myLogger.logit(.debug, message: "Looking at ticket: " + String(describing: ticket))
+                        myLogger.log(.debug,  "Looking at ticket: " + String(describing: ticket))
 
                         if let tick = ticket["Principal"] as? String {
                             let issue = dateFormatter.date(from: (ticket["Issued"] as? String)!.replacingOccurrences(of: " ", with: "0"))
                             let expire = dateFormatter.date(from: (ticket["Expires"] as? String)!.replacingOccurrences(of: " ", with: "0"))
                             let myTicket = Ticket(Issued: issue!, Expires: expire!, Principal: tick )
-                            myLogger.logit(.debug, message: "Appending ticket: " + String(describing: myTicket))
+                            myLogger.log(.debug,  "Appending ticket: " + String(describing: myTicket))
                             allTickets.append(myTicket) 
                             state = true
                         }
                     }
                 }
             } catch {
-                myLogger.logit(.debug, message: "No tickets found")
+                myLogger.log(.debug,  "No tickets found")
                 state = false
-                defaults.set(state, forKey: Preferences.signedIn)
+                UserDefaults.standard.set(state, forKey: Preferences.signedIn)
             }
             getExpiration()
 
             // write out if we have tickets
 
-            defaults.set(state, forKey: Preferences.signedIn)
+            UserDefaults.standard.set(state, forKey: Preferences.signedIn)
         }
 
         func getPrincipal() -> String {
@@ -157,18 +157,18 @@ class KlistUtil {
             for ticket in allTickets {
                 if ticket.Principal.contains("krbtgt") {
                     expire = ticket.Expires
-                    myLogger.logit(.debug, message:"Checking for expired tickets.")
+                    myLogger.log(.debug, "Checking for expired tickets.")
                     // we need to check for an expired TGT and set state to false if we are
 
                     if expire.compare(Date()) == ComparisonResult.orderedAscending {
-                        myLogger.logit(.base, message:"Tickets are expired")
+                        myLogger.log(.base, "Tickets are expired")
                         state = false
                     }
                     break
                 }
             }
         } else {
-            myLogger.logit(.debug, message:"No tickets, so no need to look for expired tickets.")
+            myLogger.log(.debug, "No tickets, so no need to look for expired tickets.")
         }
     }
 

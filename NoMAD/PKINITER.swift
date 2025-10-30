@@ -7,44 +7,42 @@
 //
 
 import Foundation
+import AppKit   // needed for NSWorkspace
 
-// helper functions if NoMAD is being used with PKINITER
-
-//
-// Find out if PKINITER is stashed in the App bundle
-//
-
+// Find out if PKINITER is stashed in the app bundle
 func findPKINITer() -> Bool {
-
-    let selfServiceFileManager = FileManager.default
-    let bundlePath = Bundle.main.resourcePath
-    print("***" + bundlePath! + "***")
-    if selfServiceFileManager.fileExists(atPath: bundlePath! + "/PKINITer.app") {
-        myLogger.logit(.info, message:"Enabling PKINIT functionality")
-        return true
-    } else {
+    let fm = FileManager.default
+    guard let bundlePath = Bundle.main.resourcePath else {
+        myLogger.log(.base, "Unable to get bundle resource path.")
         return false
     }
+    let appPath = (bundlePath as NSString).appendingPathComponent("PKINITer.app")
+    let exists = fm.fileExists(atPath: appPath)
+    if exists {
+        myLogger.log(.info, "Enabling PKINIT functionality")
+    }
+    return exists
 }
 
-//
 // Launch PKINITer with the -nomad flag to slightly change behavior
-//
-
 func launchPKINITer() {
-
-        let selfServiceFileManager = FileManager.default
-        let bundlePath = Bundle.main.resourcePath
-
-        // build the options
-    let configArgs = [NSWorkspaceLaunchConfigurationArguments : ["-nomad", "-n", defaults.string(forKey: Preferences.userPrincipal)]]
-    let pkinitPathURL = URL(fileURLWithPath: bundlePath! + "/PKINITer.app")
-
-    do {
-        try NSWorkspace.shared().launchApplication(at: pkinitPathURL, options: NSWorkspaceLaunchOptions.withoutAddingToRecents, configuration: configArgs)
-    } catch {
-    // handle the error here
-    myLogger.logit(.base, message: "Unable to launch PKINITer.")
+    guard let bundlePath = Bundle.main.resourcePath else {
+        myLogger.log(.base, "Unable to get bundle resource path.")
+        return
     }
-    
+
+    let userPrincipal = UserDefaults.standard.string(forKey: Preferences.userPrincipal) ?? ""
+    let pkinitPathURL = URL(fileURLWithPath: bundlePath).appendingPathComponent("PKINITer.app")
+
+    let config = NSWorkspace.OpenConfiguration()
+    config.arguments = ["-nomad", "-n", userPrincipal]
+    config.activates = true   // set to false if you want it hidden
+
+    NSWorkspace.shared.openApplication(at: pkinitPathURL, configuration: config) { app, error in
+        if let error = error {
+            myLogger.log(.base, "Unable to launch PKINITer. Error: \(error)")
+        } else {
+            myLogger.log(.info, "Successfully launched PKINITer (\(app?.localizedName ?? "unknown")).")
+        }
+    }
 }

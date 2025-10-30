@@ -15,11 +15,11 @@ import Foundation
 //TODO: Move to a standard URL for the Bomgar client so we can use the standard URLSession tools.
 class GetHelp {
 
-    func getHelp() {
+    @MainActor func getHelp() {
         if let getHelpType = defaults.string(forKey: Preferences.getHelpType),
             let getHelpOptions = defaults.string(forKey: Preferences.getHelpOptions) {
 
-            if getHelpType.characters.count > 0 && getHelpOptions.characters.count > 0 {
+            if getHelpType.count > 0 && getHelpOptions.count > 0 {
                 switch getHelpType {
                 case "Bomgar":
                     if let myURL = subVariables(getHelpOptions) {
@@ -31,20 +31,20 @@ class GetHelp {
                     }
                 case "URL":
                         guard let url = URL(string: getHelpOptions) else {
-                            myLogger.logit(.base, message: "Could not create help URL.")
+                            myLogger.log(.base, "Could not create help URL.")
                             break
                         }
-                        NSWorkspace.shared().open(url)
+                    NSWorkspace.shared.open(url)
                 case "Path":
                     cliTask(getHelpOptions.replacingOccurrences(of: " ", with: "\\ "))
                 case "App":
-                    NSWorkspace.shared().launchApplication(getHelpOptions)
+                    NSWorkspace.shared.launchApplication(getHelpOptions)
                 default:
-                    myLogger.logit(.info, message: "Invalid getHelpType or getHelpOptions, defaulting to www.apple.com/support")
+                    myLogger.log(.info, "Invalid getHelpType or getHelpOptions, defaulting to www.apple.com/support")
                     openDefaultHelpURL()
                 }
             } else {
-                myLogger.logit(.info, message: "No help options set, defaulting to www.apple.com/support")
+                myLogger.log(.info, "No help options set, defaulting to www.apple.com/support")
                 openDefaultHelpURL()
             }
         }
@@ -52,13 +52,13 @@ class GetHelp {
 
     fileprivate func openDefaultHelpURL() {
         guard let url = URL(string: "http://www.apple.com/support") else {
-            myLogger.logit(.base, message: "Could not create default help URL.")
+            myLogger.log(.base, "Could not create default help URL.")
             return
         }
-        NSWorkspace.shared().open(url)
+        NSWorkspace.shared.open(url)
     }
 
-    fileprivate func subVariables(_ url: String) -> String? {
+    @MainActor fileprivate func subVariables(_ url: String) -> String? {
         // TODO: get e-mail address as a variable
         var createdURL = url
 
@@ -67,7 +67,7 @@ class GetHelp {
             let serial = getSerial().addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed),
             let shortName = defaults.string(forKey: Preferences.userShortName)
             else {
-                myLogger.logit(.base, message: "Could not create Bomgar launch string.")
+                myLogger.log(.base, "Could not create Bomgar launch string.")
                 return nil
         }
         createdURL = createdURL.replacingOccurrences(of: "<<domain>>", with: domain)

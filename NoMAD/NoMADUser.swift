@@ -48,13 +48,13 @@ class NoMADUser {
         self.kerberosPrincipal = kerberosPrincipal
         let kerberosPrincipalArray = kerberosPrincipal.components(separatedBy: "@")
         guard kerberosPrincipalArray.count == 2 else {
-            myLogger.logit(LogLevel.debug, message: "Kerberos principal is in the wrong format, should be username@REALM")
+            myLogger.log(LogLevel.debug,  "Kerberos principal is in the wrong format, should be username@REALM")
             throw NoMADUserError.invalidParamater("Kerberos principal is in the wrong format, should be username@REALM")
         }
         userName = kerberosPrincipalArray[0]
         realm = kerberosPrincipalArray[1]
         guard let unwrappedCurrentConsoleUserRecord = NoMADUser.getCurrentConsoleUserRecord() else {
-            myLogger.logit(LogLevel.debug, message: "Unable to get ODRecord for the current console user.")
+            myLogger.log(LogLevel.debug,  "Unable to get ODRecord for the current console user.")
             throw NoMADUserError.invalidResult("Unable to get ODRecord for the current console user.")
         }
         currentConsoleUserRecord = unwrappedCurrentConsoleUserRecord
@@ -83,17 +83,17 @@ class NoMADUser {
     func currentConsoleUserIsADuser() -> Bool {
         if let originalNodeName = try? String(describing: currentConsoleUserRecord.values(forAttribute: kODAttributeTypeOriginalNodeName)[0]) {
             if ( originalNodeName.contains("/Active Directory")) {
-                myLogger.logit(LogLevel.debug, message: "Current Console User is an AD user.")
+                myLogger.log(LogLevel.debug,  "Current Console User is an AD user.")
                 return originalNodeName.contains("/Active Directory")
             }
         } else if let authAuthority = try? String(describing: currentConsoleUserRecord.values(forAttribute: kODAttributeTypeAuthenticationAuthority)) {
             if authAuthority.contains("NetLogon") {
                 // network only AD account
-                myLogger.logit(.debug, message: "Network only AD account, so treating like an AD account.")
+                myLogger.log(.debug,  "Network only AD account, so treating like an AD account.")
                 return true
             }
         } else {
-            myLogger.logit(LogLevel.debug, message: "Current Console User is not an AD user.")
+            myLogger.log(LogLevel.debug,  "Current Console User is not an AD user.")
         }
         return false
     }
@@ -107,7 +107,7 @@ class NoMADUser {
                 if range != nil {
                     return originalAuthenticationAuthority.substring(with: range!)
                 }
-                myLogger.logit(LogLevel.debug, message: "Somehow an AD user does not have OriginalAuthenticationAuthority")
+                myLogger.log(LogLevel.debug,  "Somehow an AD user does not have OriginalAuthenticationAuthority")
             }
             return ""
         } else {
@@ -130,7 +130,7 @@ class NoMADUser {
             try currentConsoleUserRecord.verifyPassword(password)
             return true
         } catch let unknownError as NSError {
-            myLogger.logit(LogLevel.base, message: "Local User Password is incorrect. Error: " + unknownError.description)
+            myLogger.log(LogLevel.base,  "Local User Password is incorrect. Error: " + unknownError.description)
             return false
         }
     }
@@ -141,7 +141,7 @@ class NoMADUser {
             try currentConsoleUserRecord.verifyPassword(password)
             return "Valid"
         } catch let unknownError as NSError {
-            myLogger.logit(LogLevel.base, message: "Current Console User password verification failed. Error: " + unknownError.description)
+            myLogger.log(LogLevel.base,  "Current Console User password verification failed. Error: " + unknownError.description)
             
             if unknownError.description.contains("password has expired") {
                 return "Expired"
@@ -158,7 +158,7 @@ class NoMADUser {
         try currentConsoleUserRecord.passwordChangeAllowed(password)
         return "Valid"
         } catch let unknownError as NSError {
-            myLogger.logit(LogLevel.base, message: "Current Console User password pre-flight failed. Error: " + unknownError.description)
+            myLogger.log(LogLevel.base,  "Current Console User password pre-flight failed. Error: " + unknownError.description)
             throw NoMADUserError.unknownError("Local password doesn't meet policy requirements.")
         }
     }
@@ -182,7 +182,7 @@ class NoMADUser {
         })
 
         while ( !GetCredentials.finished ) {
-            RunLoop.current.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
+            RunLoop.current.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
         }
 
         return myError
@@ -206,16 +206,16 @@ class NoMADUser {
         }
 
         // Test if the keychain password is correct by trying to unlock it.
-        let passwordLength = UInt32(password.characters.count)
+        let passwordLength = UInt32(password.count)
         err = SecKeychainUnlock(myDefaultKeychain, passwordLength, password, true)
         if (err == noErr) {
             return true
         } else if ( err == errSecAuthFailed ) {
-            myLogger.logit(LogLevel.base, message: "Keychain authentication failed." + err.description)
+            myLogger.log(LogLevel.base,  "Keychain authentication failed." + err.description)
             return false
         } else {
             // If we got any other error, we don't know if the password is good or not because we probably couldn't find the keychain.
-            myLogger.logit(LogLevel.base, message: "Unknown keychain unlocking error: " + err.description)
+            myLogger.log(LogLevel.base,  "Unknown keychain unlocking error: " + err.description)
             throw NoMADUserError.unknownError("Unknown keychain unlocking error: " + err.description)
         }
         
@@ -237,9 +237,9 @@ class NoMADUser {
      - returns:
      A string containing any error text from KerbUtil
      */
-    func changeRemotePassword(_ oldPassword: String, newPassword1: String, newPassword2: String) throws {
+    @MainActor func changeRemotePassword(_ oldPassword: String, newPassword1: String, newPassword2: String) throws {
         if (newPassword1 != newPassword2) {
-            myLogger.logit(LogLevel.info, message: "New passwords do not match.")
+            myLogger.log(LogLevel.info,  "New passwords do not match.")
             throw NoMADUserError.invalidParamater("New passwords do not match.")
         }
 
@@ -248,16 +248,16 @@ class NoMADUser {
         let currentConsoleUserKerberosPrincipal = getCurrentConsoleUserKerberosPrincipal()
         if currentConsoleUserIsADuser() {
             if ( kerberosPrincipal == currentConsoleUserKerberosPrincipal ) {
-                myLogger.logit(LogLevel.base, message: "User signed into NoMAD is the same as user logged onto console. Console user is AD user. Can't use changeRemotePassword.")
+                myLogger.log(LogLevel.base,  "User signed into NoMAD is the same as user logged onto console. Console user is AD user. Can't use changeRemotePassword.")
                 throw NoMADUserError.invalidParamater("NoMAD User = Console User. Console user is AD user. Can't use changeRemotePassword. Use changeCurrentConsoleUserPassword() instead.")
             } else {
-                myLogger.logit(LogLevel.notice, message: "NoMAD User != Console User. Console user is AD user. You should prompt the user to change the local password.")
+                myLogger.log(LogLevel.notice,  "NoMAD User != Console User. Console user is AD user. You should prompt the user to change the local password.")
             }
         }
 
         let kerbPrefFile = checkKpasswdServer(true)
         if !kerbPrefFile {
-            myLogger.logit(LogLevel.base, message: "Skipping creating Kerberos preferences.")
+            myLogger.log(LogLevel.base,  "Skipping creating Kerberos preferences.")
             //throw NoMADUserError.itemNotFound("Unable to create Kerberos preference file.")
         }
 
@@ -265,9 +265,9 @@ class NoMADUser {
         let error = remotePasswordChanger.changeKerbPassword(oldPassword, newPassword1, kerberosPrincipal)
 
         if (error == "") {
-            myLogger.logit(LogLevel.info, message: "Successfully changed remote password.")
+            myLogger.log(LogLevel.info,  "Successfully changed remote password.")
         } else {
-            myLogger.logit(LogLevel.info, message: "Unable to change remote password. Error: " + error!)
+            myLogger.log(LogLevel.info,  "Unable to change remote password. Error: " + error!)
             throw NoMADUserError.invalidResult("Unable to change password: " + error!)
         }
 
@@ -284,9 +284,9 @@ class NoMADUser {
             // test to see if the realm already exists, if not build it
 
             if kerbRealms[defaults.string(forKey: Preferences.kerberosRealm)!] == nil {
-                myLogger.logit(LogLevel.debug, message: "No realm in com.apple.Kerberos defaults.")
+                myLogger.log(LogLevel.debug,  "No realm in com.apple.Kerberos defaults.")
             } else {
-                myLogger.logit(LogLevel.debug, message: "Removing realm from Kerberos Preferences.")
+                myLogger.log(LogLevel.debug,  "Removing realm from Kerberos Preferences.")
                 // remove the realm from the realms list
                 kerbRealms.removeValue(forKey: defaults.string(forKey: Preferences.kerberosRealm)!)
                 // save the dictionary back to the pref file
@@ -313,16 +313,16 @@ class NoMADUser {
      */
     func changeCurrentConsoleUserPassword(_ oldPassword: String, newPassword1: String, newPassword2: String, forceChange: Bool) throws -> String {
         if (newPassword1 != newPassword2) {
-            myLogger.logit(LogLevel.info, message: "New passwords do not match.")
+            myLogger.log(LogLevel.info,  "New passwords do not match.")
             throw NoMADUserError.invalidParamater("New passwords do not match.")
         }
 
         let currentConsoleUserKerberosPrincipal = getCurrentConsoleUserKerberosPrincipal()
         if currentConsoleUserIsADuser() && ( kerberosPrincipal != currentConsoleUserKerberosPrincipal ){
             if ( forceChange ) {
-                myLogger.logit(LogLevel.debug, message: "NoMAD User != Console User. Console user is AD user. Hopefully you prompted the user.")
+                myLogger.log(LogLevel.debug,  "NoMAD User != Console User. Console user is AD user. Hopefully you prompted the user.")
             } else {
-                myLogger.logit(LogLevel.debug, message: "NoMAD User != Console User. Console user is AD user. Preventing change as safety precaution.")
+                myLogger.log(LogLevel.debug,  "NoMAD User != Console User. Console user is AD user. Preventing change as safety precaution.")
                 throw NoMADUserError.invalidParamater("Console user is an AD account, you need to force change the password. You should prompt the user before doing this.")
             }
         }
@@ -330,7 +330,7 @@ class NoMADUser {
         do {
             try preflightCurrentConsoleUserPassword(newPassword1)
         } catch let unknownError as NSError {
-            myLogger.logit(LogLevel.base, message: "New password does not meet local complexity requirements. Error: " + unknownError.description)
+            myLogger.log(LogLevel.base,  "New password does not meet local complexity requirements. Error: " + unknownError.description)
             return unknownError.localizedDescription
         }
 
@@ -338,14 +338,14 @@ class NoMADUser {
             try currentConsoleUserRecord.changePassword(oldPassword, toPassword: newPassword1)
             return ""
         } catch let unknownError as NSError {
-            myLogger.logit(LogLevel.base, message: "Local User Password is incorrect. Error: " + unknownError.description)
+            myLogger.log(LogLevel.base,  "Local User Password is incorrect. Error: " + unknownError.description)
             return unknownError.localizedDescription
         }
     }
 
     func changeKeychainPassword(_ oldPassword: String, newPassword1: String, newPassword2: String) throws {
         if (newPassword1 != newPassword2) {
-            myLogger.logit(LogLevel.info, message: "New passwords do not match.")
+            myLogger.log(LogLevel.info,  "New passwords do not match.")
             throw NoMADUserError.invalidParamater("New passwords do not match.")
         }
 
@@ -363,32 +363,32 @@ class NoMADUser {
 
         var oldPasswordMutable = oldPassword
 
-        err = SecKeychainUnlock(myDefaultKeychain, UInt32(oldPasswordMutable.characters.count), &oldPasswordMutable, true)
+        err = SecKeychainUnlock(myDefaultKeychain, UInt32(oldPasswordMutable.count), &oldPasswordMutable, true)
 
         if err != noErr {
-            myLogger.logit(LogLevel.base, message: "Error unlocking default keychain to sync password.")
+            myLogger.log(LogLevel.base,  "Error unlocking default keychain to sync password.")
             throw NoMADUserError.invalidResult("Error unlocking default keychain.")
             return
         }
 
-        err = SecKeychainChangePassword(myDefaultKeychain, UInt32(oldPassword.characters.count), oldPassword, UInt32(newPassword1.characters.count), newPassword1)
+        err = SecKeychainChangePassword(myDefaultKeychain, UInt32(oldPassword.count), oldPassword, UInt32(newPassword1.count), newPassword1)
 
         if (err == noErr) {
-            myLogger.logit(LogLevel.info, message: "Changed keychain password successfully.")
+            myLogger.log(LogLevel.info,  "Changed keychain password successfully.")
             return
         } else if ( err == errSecAuthFailed ) {
-            myLogger.logit(LogLevel.base, message: "Keychain password was incorrect.")
+            myLogger.log(LogLevel.base,  "Keychain password was incorrect.")
             return
         } else {
             // If we got any other error, we don't know if the password is good or not because we probably couldn't find the keychain.
-            myLogger.logit(LogLevel.base, message: "Unknown error: " + err.description)
+            myLogger.log(LogLevel.base,  "Unknown error: " + err.description)
             throw NoMADUserError.unknownError("Unknown error: " + err.description)
         }
     }
 
     func updateKeychainItem(_ newPassword1: String, newPassword2: String) throws -> Bool {
         if (newPassword1 != newPassword2) {
-            myLogger.logit(LogLevel.info, message: "New passwords do not match.")
+            myLogger.log(LogLevel.info,  "New passwords do not match.")
             throw NoMADUserError.invalidParamater("New passwords do not match.")
         }
         let keychainUtil = KeychainUtil()
@@ -425,7 +425,7 @@ class NoMADUser {
             let query = try ODQuery.init(node: node, forRecordTypes: kODRecordTypeUsers, attribute: kODAttributeTypeRecordName, matchType: UInt32(kODMatchEqualTo), queryValues: currentConsoleUserName, returnAttributes: kODAttributeTypeNativeOnly, maximumResults: 0)
             records = try query.resultsAllowingPartial(false) as! [ODRecord]
         } catch {
-            myLogger.logit(LogLevel.base, message: "Unable to get local user account ODRecords")
+            myLogger.log(LogLevel.base,  "Unable to get local user account ODRecords")
         }
 
         // We may have gotten multiple ODRecords that match username,
@@ -443,10 +443,10 @@ class NoMADUser {
         return nil
     }
 
-    private func checkKpasswdServer(_ writePref: Bool ) -> Bool {
+    @MainActor private func checkKpasswdServer(_ writePref: Bool ) -> Bool {
 
         guard let adDomain = defaults.string(forKey: Preferences.aDDomain) else {
-            myLogger.logit(LogLevel.base, message: "Preferences does not contain a value for the AD Domain.")
+            myLogger.log(LogLevel.base,  "Preferences does not contain a value for the AD Domain.")
             return false
         }
 
@@ -455,12 +455,12 @@ class NoMADUser {
         clearLibDefaults = false
 
         let myKpasswdServers = myLDAPServers.getSRVRecords(adDomain, srv_type: "_kpasswd._tcp.")
-        myLogger.logit(LogLevel.debug, message: "Current Server is: " + myLDAPServers.currentServer)
-        myLogger.logit(LogLevel.debug, message: "Kpasswd Servers are: " + myKpasswdServers.description)
+        myLogger.log(LogLevel.debug,  "Current Server is: " + myLDAPServers.currentServer)
+        myLogger.log(LogLevel.debug,  "Kpasswd Servers are: " + myKpasswdServers.description)
 
         if myKpasswdServers.contains(myLDAPServers.currentServer) {
-            myLogger.logit(LogLevel.debug, message: "Found kpasswd server that matches current LDAP server.")
-            myLogger.logit(LogLevel.debug, message: "Attempting to set kpasswd server to ensure Kerberos and LDAP are in sync.")
+            myLogger.log(LogLevel.debug,  "Found kpasswd server that matches current LDAP server.")
+            myLogger.log(LogLevel.debug,  "Attempting to set kpasswd server to ensure Kerberos and LDAP are in sync.")
 
             // get the defaults for com.apple.Kerberos
 
@@ -474,7 +474,7 @@ class NoMADUser {
 
             if kerbDefaults["default_realm"] != nil {
 
-                myLogger.logit(LogLevel.debug, message: "Existing default realm. Skipping adding default realm to Kerberos prefs.")
+                myLogger.log(LogLevel.debug,  "Existing default realm. Skipping adding default realm to Kerberos prefs.")
 
             } else {
 
@@ -492,7 +492,7 @@ class NoMADUser {
             // test to see if the realm already exists, if not build it
 
             if kerbRealms[defaults.string(forKey: Preferences.kerberosRealm)!] != nil || defaults.bool(forKey: Preferences.dontMatchKerbPrefs) {
-                myLogger.logit(LogLevel.debug, message: "Existing Kerberos configuration for realm. Skipping adding KDC to Kerberos prefs.")
+                myLogger.log(LogLevel.debug,  "Existing Kerberos configuration for realm. Skipping adding KDC to Kerberos prefs.")
                 return false
             } else {
                 // build a dictionary and add the KDC into it then write it back to defaults
@@ -504,7 +504,7 @@ class NoMADUser {
                 return true
             }
         } else {
-            myLogger.logit(LogLevel.base, message: "Couldn't find kpasswd server that matches current LDAP server. Letting system chose.")
+            myLogger.log(LogLevel.base,  "Couldn't find kpasswd server that matches current LDAP server. Letting system chose.")
             return false
         }
         return false
@@ -527,16 +527,16 @@ class NoMADUser {
  - newPassword2: (String) Must match newPassword1.
 
  */
-func performPasswordChange(username: String, currentPassword: String, newPassword1: String, newPassword2: String) -> String {
+@MainActor func performPasswordChange(username: String, currentPassword: String, newPassword1: String, newPassword2: String) -> String {
     var myError: String = ""
     guard ( !currentPassword.isEmpty && !newPassword1.isEmpty && !newPassword2.isEmpty ) else {
-        myLogger.logit(LogLevel.base, message: "Some of the fields are empty")
+        myLogger.log(LogLevel.base,  "Some of the fields are empty")
         myError = "All fields must be filled in"
         return myError
     }
-    myLogger.logit(LogLevel.info, message: "All fields are filled in, continuing")
+    myLogger.log(LogLevel.info,  "All fields are filled in, continuing")
     guard (newPassword1 == newPassword2) else {
-        myLogger.logit(LogLevel.base, message: "New passwords do not match.")
+        myLogger.log(LogLevel.base,  "New passwords do not match.")
         myError = "New passwords do not match."
         return myError
     }
@@ -569,22 +569,22 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
             if defaults.bool(forKey: Preferences.localPasswordSyncOnMatchOnly) {
                 // check to see if local name matches network name
 
-                myLogger.logit(.debug, message: "Checking to see if user names match before syncing password.")
+                myLogger.log(.debug,  "Checking to see if user names match before syncing password.")
 
                 if NSUserName() == username {
                     // names match let's set the sync and preflight
-                    myLogger.logit(.debug, message: "User names match, syncing password.")
+                    myLogger.log(.debug,  "User names match, syncing password.")
 
                     doLocalPasswordSync = true
                     do {
                         try noMADUser.preflightCurrentConsoleUserPassword(newPassword1)
                     } catch let error as NoMADUserError {
-                        myLogger.logit(LogLevel.base, message: error.description)
+                        myLogger.log(LogLevel.base,  error.description)
                         return error.description
                     }
 
                 } else {
-                    myLogger.logit(.debug, message: "User names do not match, not syncing password.")
+                    myLogger.log(.debug,  "User names do not match, not syncing password.")
                 }
             } else {
 
@@ -592,7 +592,7 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
             do {
             try noMADUser.preflightCurrentConsoleUserPassword(newPassword1)
             } catch let error as NoMADUserError {
-                myLogger.logit(LogLevel.base, message: error.description)
+                myLogger.log(LogLevel.base,  error.description)
                 return error.description
             }
             }
@@ -612,7 +612,7 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
         
         
         if ( passwordChangeMethod == "NoMAD" ) {
-            myLogger.logit(LogLevel.debug, message: "Console user is not AD, trying to change using remote password.")
+            myLogger.log(LogLevel.debug,  "Console user is not AD, trying to change using remote password.")
             // Check if the current password entered matches the remote user.
             guard remoteUserPasswordIsCorrect else {
                 myError = "Current password does not match remote user's password. Can't perform change."
@@ -624,7 +624,7 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
             do {
                 try noMADUser.changeRemotePassword(currentPassword, newPassword1: newPassword1, newPassword2: newPassword2)
             } catch let error as NoMADUserError {
-                myLogger.logit(LogLevel.base, message: error.description)
+                myLogger.log(LogLevel.base,  error.description)
                 return error.description
             } catch {
                 return "Unknown error changing remote password"
@@ -634,10 +634,10 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
 
         if ( passwordChangeMethod == "OD" ) || ( passwordChangeMethod == "NoMAD" && doLocalPasswordSync ) {
             if ( passwordChangeMethod == "OD" ) {
-                myLogger.logit(LogLevel.debug, message: "Console user is AD, trying to change using console password.")
+                myLogger.log(LogLevel.debug,  "Console user is AD, trying to change using console password.")
             }
             if ( passwordChangeMethod == "NoMAD" && doLocalPasswordSync ) {
-                myLogger.logit(LogLevel.debug, message: "Local Password sync is enabled, let's try to sync.")
+                myLogger.log(LogLevel.debug,  "Local Password sync is enabled, let's try to sync.")
             }
             // Check if the current password entered matches the console user.
             ///////
@@ -647,9 +647,9 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
                 myError = "Current password does not match console user's password. Can't change console user's password."
                 return myError
             } else if ( consoleUserPasswordResult == "Expired") {
-                myLogger.logit(LogLevel.debug, message: "Password has expired. Must change.")
+                myLogger.log(LogLevel.debug,  "Password has expired. Must change.")
             } else {
-                myLogger.logit(LogLevel.debug, message: "Console user's password is correct.")
+                myLogger.log(LogLevel.debug,  "Console user's password is correct.")
             }
             
             // Try to change the current console user's password.
@@ -661,13 +661,13 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
                 }
                 
             } catch let error as NoMADUserError {
-                myLogger.logit(LogLevel.base, message: error.description)
+                myLogger.log(LogLevel.base,  error.description)
                 return error.description
             } catch {
                 return "Unknown error changing current console user password"
             }
 
-            myLogger.logit(LogLevel.debug, message: "Now that we've changed the console user's password, let's try to change the keychain password.")
+            myLogger.log(LogLevel.debug,  "Now that we've changed the console user's password, let's try to change the keychain password.")
             guard keychainPasswordIsCorrect else {
                 myError = "Current password does not match the keychain's password. Can't change keychain password."
                 return myError
@@ -678,7 +678,7 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
             do {
                 try noMADUser.changeKeychainPassword(currentPassword, newPassword1: newPassword1, newPassword2: newPassword2)
             } catch let error as NoMADUserError {
-                myLogger.logit(LogLevel.base, message: error.description)
+                myLogger.log(LogLevel.base,  error.description)
                 return error.description
             } catch {
                 return "Unknown error changing keychain password"
@@ -689,7 +689,7 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
             do {
                 try noMADUser.updateKeychainItem(newPassword1, newPassword2: newPassword2)
             } catch let error as NoMADUserError {
-                myLogger.logit(LogLevel.base, message: error.description)
+                myLogger.log(LogLevel.base,  error.description)
                 return error.description
             } catch {
                 return "Unknown error updating keychain item"
@@ -697,10 +697,10 @@ func performPasswordChange(username: String, currentPassword: String, newPasswor
         }
         
     } catch let error as NoMADUserError {
-        myLogger.logit(LogLevel.base, message: error.description)
+        myLogger.log(LogLevel.base,  error.description)
         return error.description
     } catch let error as NSError {
-        myLogger.logit(LogLevel.base, message: error.description)
+        myLogger.log(LogLevel.base,  error.description)
         return error.description
     } catch {
         return "Unknown error"

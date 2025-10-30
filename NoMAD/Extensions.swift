@@ -6,26 +6,26 @@
 //  Copyright © 2016 Trusource Labs. All rights reserved.
 //
 
+import AppKit
 import Foundation
 
 extension NSWindow {
     func forceToFrontAndFocus(_ sender: AnyObject?) {
         NSApp.activate(ignoringOtherApps: true)
-        self.makeKeyAndOrderFront(sender);
+        makeKeyAndOrderFront(sender)
     }
 }
 
 extension String {
     var translate: String {
-        return Localizator.sharedInstance.translate(self)
+        Localizator.shared.translate(self)   // <- shared (not sharedInstance)
     }
 
     func trim() -> String {
-        return self.trimmingCharacters(in: CharacterSet.whitespaces)
+        trimmingCharacters(in: .whitespaces) // or .whitespacesAndNewlines if you prefer
     }
 
     func containsIgnoringCase(_ find: String) -> Bool {
-        return self.range(of: find, options: NSString.CompareOptions.caseInsensitive) != nil
+        range(of: find, options: .caseInsensitive) != nil
     }
-
 }

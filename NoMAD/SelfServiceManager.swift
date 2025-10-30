@@ -25,35 +25,30 @@ enum SelfServiceType {
 class SelfServiceManager {
 
     /// Checks for several Mac client management agents
-    ///
-    /// - Returns: A value from `SelfServiceType` enum or nil.
     func discoverSelfService() -> SelfServiceType? {
 
-        // first check if a preference has been set:
-
-        if defaults.string(forKey: Preferences.selfServicePath) != "" {
-            myLogger.logit(.info, message:"Using custom self-service path")
+        if let path = UserDefaults.standard.string(forKey: Preferences.selfServicePath),
+           !path.isEmpty {
+            myLogger.log(.info, "Using custom self-service path")
             return .custom
-        } else if defaults.string(forKey: Preferences.selfServicePath) == "None" {
+        } else if UserDefaults.standard.string(forKey: Preferences.selfServicePath) == "None" {
             return nil
         }
 
-        // now look for any others
-        
-        let selfServiceFileManager = FileManager.default
+        let fm = FileManager.default
 
-        if selfServiceFileManager.fileExists(atPath: "/Applications/Self Service.app") {
-            myLogger.logit(.info, message:"Using Casper for Self Service")
+        if fm.fileExists(atPath: "/Applications/Self Service.app") {
+            myLogger.log(.info, "Using Casper for Self Service")
             return .casper
         }
-        if selfServiceFileManager.fileExists(atPath: "/Library/Application Support/LANrev Agent/LANrev Agent.app/Contents/MacOS/LANrev Agent") {
-            myLogger.logit(.info, message:"Using LANRev for Self Service")
+        if fm.fileExists(atPath: "/Library/Application Support/LANrev Agent/LANrev Agent.app/Contents/MacOS/LANrev Agent") {
+            myLogger.log(.info, "Using LANRev for Self Service")
             return .lanrev
         }
-        if selfServiceFileManager.fileExists(atPath: "/Applications/Managed Software Center.app") {
-            myLogger.logit(.info, message:"Using Munki for Self Service")
+        if fm.fileExists(atPath: "/Applications/Managed Software Center.app") {
+            myLogger.log(.info, "Using Munki for Self Service")
             return .munki
         }
         return nil
-       }
     }
+}

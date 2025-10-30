@@ -11,7 +11,7 @@ import SystemConfiguration
 
 // site information
 
-public func setDefaults() {
+@MainActor public func setDefaults() {
 
     // do we have an AutoConfigure setting?
 
@@ -39,7 +39,7 @@ public func setDefaults() {
     // if no defaults are set for ADDomain look to see if we're bound and use that
 
     if defaults.string(forKey: Preferences.aDDomain) == "" {
-        myLogger.logit(.info, message: "No AD Domain set, determining if the machine is bound.")
+        myLogger.log(.info, "No AD Domain set, determining if the machine is bound.")
         getADSettings()
     }
 
@@ -49,7 +49,7 @@ public func setDefaults() {
     }
 }
 
-private func getADSettings() {
+@MainActor private func getADSettings() {
 
     let net_config = SCDynamicStoreCreate(nil, "net" as CFString, nil, nil)
     let ad_info = [ SCDynamicStoreCopyValue(net_config, "com.apple.opendirectoryd.ActiveDirectory" as CFString)]
@@ -57,7 +57,7 @@ private func getADSettings() {
 
     let adDict = ad_info[0]! as! NSDictionary
             let myDomain = adDict["DomainNameDns"] as! String
-                myLogger.logit(.base, message: "Setting AD Domain to the domain the machine is currently bound to.")
+                myLogger.log(.base, "Setting AD Domain to the domain the machine is currently bound to.")
                 defaults.set(myDomain, forKey: Preferences.aDDomain)
                 defaults.set(myDomain.uppercased(), forKey: Preferences.kerberosRealm)
                 defaults.set(false, forKey: Preferences.verbose)
@@ -69,7 +69,7 @@ private func getADSettings() {
     }
 }
 
-private func addToLoginItems() {
+@MainActor private func addToLoginItems() {
 
     NSLog("Creating LaunchAgent.")
 

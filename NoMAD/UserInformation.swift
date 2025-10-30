@@ -63,36 +63,36 @@ class UserInformation {
         userDisplayName = ""
         userEmail = ""
         UPN = ""
-        if defaults.dictionary(forKey: Preferences.userPasswordSetDates) != nil {
-            UserPasswordSetDates = defaults.dictionary(forKey: Preferences.userPasswordSetDates)! as [String : AnyObject]
+        if let dict = UserDefaults.standard.dictionary(forKey: Preferences.userPasswordSetDates) {
+            UserPasswordSetDates = dict as [String: AnyObject]
         }
     }
 
-    func checkNetwork() -> Bool {
+    @MainActor func checkNetwork() -> Bool {
         myLDAPServers.check()
         return myLDAPServers.returnState()
     }
 
     // Determine what certs are available locally
 
-    func getCertDate() {
+    @MainActor func getCertDate() {
         guard let myCertExpire = myKeychainUtil.findCertExpiration(UPN, defaultNamingContext: myLDAPServers.defaultNamingContext) else {
-            myLogger.logit(.base, message: "Could not retrive certificate.")
+            myLogger.log(.base,  "Could not retrive certificate.")
             defaults.set("", forKey: Preferences.lastCertificateExpiration)
             return
         }
 
         if myCertExpire > Date().addingTimeInterval(2592000) {
-            myLogger.logit(.info, message: "Last certificate will expire on: " + String(describing: myCertExpire))
+            myLogger.log(.info,  "Last certificate will expire on: " + String(describing: myCertExpire))
         }
 
         if myCertExpire.timeIntervalSinceNow < 0  {
-            myLogger.logit(.base, message: "Your certificate has already expired.")
+            myLogger.log(.base,  "Your certificate has already expired.")
         }
 
         // Act on Cert expiration
         if myCertExpire.timeIntervalSinceNow < 2592000 && myCertExpire.timeIntervalSinceNow > 0 {
-            myLogger.logit(.base, message: "Your certificate will expire in less than 30 days.")
+            myLogger.log(.base,  "Your certificate will expire in less than 30 days.")
 
             // TODO: Trigger an action
 
@@ -101,7 +101,7 @@ class UserInformation {
         defaults.set(myCertExpire, forKey: Preferences.lastCertificateExpiration)
     }
 
-    func getUserInfo() {
+    @MainActor func getUserInfo() {
 
         // 1. check if AD can be reached
 
@@ -116,7 +116,7 @@ class UserInformation {
         } else {
             status = "NoMADMenuController-NotConnected"
             connected = false
-            myLogger.logit(.base, message: "Not connected to the network")
+            myLogger.log(.base,  "Not connected to the network")
         }
 
         // 2. check for tickets
@@ -127,12 +127,12 @@ class UserInformation {
             if userPrincipal.contains(realm) {
                 userPrincipalShort = userPrincipal.replacingOccurrences(of: "@" + realm, with: "")
                 status = "Logged In"
-                myLogger.logit(.base, message: "Logged in.")
+                myLogger.log(.base,  "Logged in.")
             } else {
-                myLogger.logit(.base, message: "No ticket for realm.")
+                myLogger.log(.base,  "No ticket for realm.")
             }
         } else {
-            myLogger.logit(.base, message: "No tickets")
+            myLogger.log(.base,  "No tickets")
         }
 
         // 3. if connected and with tickets, get password aging information
@@ -166,7 +166,7 @@ class UserInformation {
                 userEmail = ldapResult["mail"] ?? ""
                 UPN = ldapResult["userPrincipalName"] ?? ""
             } else {
-                myLogger.logit(.base, message: "Unable to find user.")
+                myLogger.log(.base,  "Unable to find user.")
                 canary = false
             }
             
@@ -231,7 +231,7 @@ class UserInformation {
                     }
                 }
 
-                    if ( passwordExpirationLength.characters.count > 15 ) {
+                    if ( passwordExpirationLength.count > 15 ) {
                         passwordAging = false
                     } else if ( passwordExpirationLength != "" ) {
                         if ~~( Int(userPasswordUACFlag)! & 0x10000 ) {
@@ -265,7 +265,7 @@ class UserInformation {
                     userEmail = ldapResult["mail"] ?? ""
                     UPN = ldapResult["uid"] ?? ""
                 } else {
-                    myLogger.logit(.base, message: "Unable to find user.")
+                    myLogger.log(.base,  "Unable to find user.")
                     canary = false
                     
                 }
@@ -277,17 +277,17 @@ class UserInformation {
             }
 
             // Check if the password was changed without NoMAD knowing.
-            myLogger.logit(LogLevel.debug, message: "Password set: " + String(describing: UserPasswordSetDates[userPrincipal]))
+            myLogger.log(LogLevel.debug,  "Password set: " + String(describing: UserPasswordSetDates[userPrincipal]))
             if (UserPasswordSetDates[userPrincipal] != nil) && ( (UserPasswordSetDates[userPrincipal] as? String) != "just set" ) {
                 // user has been previously set so we can check it
 
                 if let passLastChangeDate = (UserPasswordSetDates[userPrincipal] as? Date ) {
                     if ((userPasswordSetDate.timeIntervalSince(passLastChangeDate as Date)) > 1 * 60 ){
 
-                    myLogger.logit(.base, message: "Password was changed underneath us.")
+                    myLogger.log(.base,  "Password was changed underneath us.")
                         
                     if (defaults.string(forKey: Preferences.uPCAlertAction) != nil ) {
-                        myLogger.logit(.base, message: "Firing UPC Alert Action")
+                        myLogger.log(.base,  "Firing UPC Alert Action")
                         cliTask(defaults.string(forKey: Preferences.uPCAlertAction)! + " &")
                     }
 
@@ -301,7 +301,7 @@ class UserInformation {
 
                         // fire the notification
 
-                        myLogger.logit(.base, message: "Alerting user to UPC.")
+                        myLogger.log(.base,  "Alerting user to UPC.")
 
                         let notification = NSUserNotification()
                         notification.title = "UserInformation-PasswordChanged".translate
@@ -362,7 +362,7 @@ class UserInformation {
                         groups.append(b)
                     }
                 }
-                myLogger.logit(.info, message: "You are a member of: " + groups.joined(separator: ", ") )
+                myLogger.log(.info,  "You are a member of: " + groups.joined(separator: ", ") )
             }
 
             // look at local certs if an x509 CA has been set

@@ -9,61 +9,68 @@
 import Cocoa
 import SystemConfiguration
 
-/// `Notification` to alert app of changes in system state.
-///
-/// Listen for this notification if you need to refresh data on network changes.
-let updateNotification = Notification(name: Notification.Name(rawValue: "updateNow"))
+// Keep only the name globally; construct Notification instances when needed.
+extension Notification.Name {
+    static let updateNow = Notification.Name("updateNow")
+}
 
-@NSApplicationMain
-
+@main
 class AppDelegate: NSObject, NSApplicationDelegate {
 
     var refreshTimer: Timer?
     var refreshActivity: NSBackgroundActivityScheduler?
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
-        
-        myLogger.logit(.base, message:"---NoMAD Initialized---")
-        let version = String(describing: Bundle.main.infoDictionary!["CFBundleShortVersionString"]!)
-        let build = String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
-        myLogger.logit(.base, message:"NoMAD version: " + version)
-        myLogger.logit(.base, message:"NoMAD build: " + build)
-        myLogger.logit(.debug, message: "Current app preferences: \(defaults.dictionaryRepresentation())")
+        myLogger.log(.base, "---NoMAD Initialized---")
 
-        let changed: SCDynamicStoreCallBack = { dynamicStore, _, _ in
-            myLogger.logit(.base, message: "State change, checking things.")
-            NotificationQueue.default.enqueue(updateNotification, postingStyle: .now)
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = String(describing: info["CFBundleShortVersionString"] ?? "unknown")
+        let build   = String(describing: info["CFBundleVersion"] ?? "unknown")
+        myLogger.log(.base, "NoMAD version: \(version)")
+        myLogger.log(.base, "NoMAD build: \(build)")
+        myLogger.log(.debug, "Current app preferences: \(UserDefaults.standard.dictionaryRepresentation())")
 
-            if #available(OSX 10.12, *) {
-                Timer.scheduledTimer(withTimeInterval: 5, repeats: false, block: {_ in
-                    myLogger.logit(.base, message: "State change, checking things again.")
-                    NotificationQueue.default.enqueue(updateNotification, postingStyle: .now)
-                })
-            } else {
-                // wait a few seconds
-                let now = Date()
-                while abs(now.timeIntervalSinceNow) < 5 {
-                    RunLoop.current.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
+        // Network state change callback
+        let changed: SCDynamicStoreCallBack = { _, _, _ in
+            myLogger.log(.base, "State change, checking things.")
+            NotificationQueue.default.enqueue(Notification(name: .updateNow), postingStyle: .now)
+
+            if #available(macOS 10.12, *) {
+                Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in
+                    myLogger.log(.base, "State change, checking things again.")
+                    NotificationQueue.default.enqueue(Notification(name: .updateNow), postingStyle: .now)
                 }
-                myLogger.logit(.base, message: "State change, checking things again.")
-                NotificationQueue.default.enqueue(updateNotification, postingStyle: .now)
+            } else {
+                // Fallback: block ~5s on the current runloop
+                let start = Date()
+                while abs(start.timeIntervalSinceNow) < 5 {
+                    RunLoop.current.run(mode: .default, before: .distantFuture)
+                }
+                myLogger.log(.base, "State change, checking things again.")
+                NotificationQueue.default.enqueue(Notification(name: .updateNow), postingStyle: .now)
             }
 
-            if (defaults.string(forKey: Preferences.stateChangeAction) != "" ) {
-                myLogger.logit(.base, message: "Firing State Change Action")
-                cliTask(defaults.string(forKey: Preferences.stateChangeAction)! + " &")
+            // Optional external action
+            if let action = UserDefaults.standard.string(forKey: Preferences.stateChangeAction),
+               !action.isEmpty {
+                myLogger.log(.base, "Firing State Change Action")
+                _ = cliTask(action + " &") // explicitly ignore result
             }
         }
 
-        var dynamicContext = SCDynamicStoreContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: nil)
-        let dcAddress = withUnsafeMutablePointer(to: &dynamicContext, {UnsafeMutablePointer<SCDynamicStoreContext>($0)})
+        var ctx = SCDynamicStoreContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: nil)
+        if let store = SCDynamicStoreCreate(kCFAllocatorDefault,
+                                            "com.trusourcelabs.networknotification" as CFString,
+                                            changed,
+                                            &ctx) {
+            let keys: [CFString] = ["State:/Network/Global/IPv4" as CFString,
+                                    "State:/Network/Global/IPv6" as CFString]
+            SCDynamicStoreSetNotificationKeys(store, nil, keys as CFArray)
 
-        if let dynamicStore = SCDynamicStoreCreate(kCFAllocatorDefault, "com.trusourcelabs.networknotification" as CFString, changed, dcAddress) {
-            let keysArray = ["State:/Network/Global/IPv4" as CFString, "State:/Network/Global/IPv6"] as CFArray
-            SCDynamicStoreSetNotificationKeys(dynamicStore, nil, keysArray)
-            let loop = SCDynamicStoreCreateRunLoopSource(kCFAllocatorDefault, dynamicStore, 0)
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), loop, .defaultMode)
-            CFRunLoopRun()
+            if let src = SCDynamicStoreCreateRunLoopSource(kCFAllocatorDefault, store, 0) {
+                CFRunLoopAddSource(CFRunLoopGetCurrent(), src, .defaultMode)
+                // No CFRunLoopRun(); AppKit already runs the main loop.
+            }
         }
 
         scheduleTimer()
@@ -71,32 +78,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
-        defaults.synchronize()
         refreshActivity?.invalidate()
         refreshTimer?.invalidate()
     }
 
+    @MainActor @objc
     func sendUpdateMessage() {
-        myLogger.logit(.base, message: "It's been a while, checking things.")
-        NotificationQueue.default.enqueue(updateNotification, postingStyle: .now)
+        myLogger.log(.base, "It's been a while, checking things.")
+        NotificationQueue.default.enqueue(Notification(name: .updateNow), postingStyle: .now)
     }
 
-    /// Schedule our update notification to fire every 15 minutes or so.
+    /// Schedule our update notification to fire every ~15 minutes.
     func scheduleTimer() {
-        if #available(OSX 10.12, *) {
-            refreshActivity = NSBackgroundActivityScheduler(identifier: "com.trusourcelabs.updatecheck")
-            refreshActivity?.repeats = true
-            refreshActivity?.interval = 15 * 60
-            refreshActivity?.tolerance = 1.5 * 60
+        if #available(macOS 10.12, *) {
+            let scheduler = NSBackgroundActivityScheduler(identifier: "com.trusourcelabs.updatecheck")
+            scheduler.repeats = true
+            scheduler.interval = 15 * 60
+            scheduler.tolerance = 1.5 * 60
 
-            refreshActivity?.schedule() { (completionHandler) in
-                self.sendUpdateMessage()
-                completionHandler(NSBackgroundActivityScheduler.Result.finished)
+            // `schedule` takes a @Sendable closure — avoid capturing self directly.
+            scheduler.schedule { [weak self] completion in
+                Task { @MainActor in
+                    self?.sendUpdateMessage()
+                    completion(.finished)
+                }
             }
+            self.refreshActivity = scheduler
         } else {
-            refreshTimer = Timer.scheduledTimer(timeInterval: 15 * 60, target: self, selector: #selector(sendUpdateMessage), userInfo: nil, repeats: true)
-            refreshTimer?.tolerance = 1.5 * 60
+            let timer = Timer.scheduledTimer(timeInterval: 15 * 60,
+                                             target: self,
+                                             selector: #selector(sendUpdateMessage as () -> Void),
+                                             userInfo: nil,
+                                             repeats: true)
+            timer.tolerance = 1.5 * 60
+            self.refreshTimer = timer
         }
     }
 }
-

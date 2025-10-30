@@ -12,61 +12,84 @@
 //
 
 import Foundation
+import AppKit
 
-class PasswordChange {
+final class PasswordChange {
 
+    /// Runs the configured password-change action.
+    @MainActor
     func passwordChange() {
-        if let passwordChangeType = defaults.string(forKey: Preferences.changePasswordType),
-            let passwordChangeOptions = defaults.string(forKey: Preferences.changePasswordOptions) {
-            switch passwordChangeType {
-            case "Task":
-                let result = cliTask(passwordChangeOptions)
-                myLogger.logit(.base, message: result)
-            case "URL":
-                guard let myURL = subVariables(passwordChangeOptions) else {
-                    myLogger.logit(.base, message: "Could not create password change URL.")
-                    break
-                }
-                guard let url = URL(string: myURL) else {
-                    myLogger.logit(.base, message: "Could not create password change NSURL.")
-                    break
-                }
-                NSWorkspace.shared().open(url)
-            case "App":
-                cliTask("/usr/bin/open " + passwordChangeOptions.replacingOccurrences(of: " ", with: "\\ ") )
-            case "None":
-                myLogger.logit(.base, message: "No password changes allowed.")
-            default:
-                guard let url = URL(string: "http://www.apple.com/support") else {
-                    myLogger.logit(.base, message: "Could not create default support URL.")
-                    break
-                }
-                NSWorkspace.shared().open(url)
+        let ud = UserDefaults.standard
+
+        guard
+            let kind = ud.string(forKey: Preferences.changePasswordType),
+            let options = ud.string(forKey: Preferences.changePasswordOptions)
+        else {
+            myLogger.log(.debug, "Invalid PasswordChangeType or PasswordChangeOptions, defaulting to change via Kerberos.")
+            return
+        }
+
+        switch kind {
+        case "Task":
+            let result = cliTask(options)
+            myLogger.log(.base, "Password change task result: \(result)")
+
+        case "URL":
+            guard let expanded = subVariables(options) else {
+                myLogger.log(.base, "Could not create password change URL (variables missing).")
+                return
             }
-        } else {
-            myLogger.logit(.debug, message: "Invalid PasswordChangeType or PasswordChangeOptions, defaulting to change via Kerberos.")
+            guard let url = URL(string: expanded) else {
+                myLogger.log(.base, "Could not create password change URL (invalid string).")
+                return
+            }
+            NSWorkspace.shared.open(url)
+
+        case "App":
+            // Fire-and-forget open of an app path (basic space escaping)
+            let escaped = options.replacingOccurrences(of: " ", with: "\\ ")
+            _ = cliTask("/usr/bin/open \(escaped)")
+
+        case "None":
+            myLogger.log(.base, "No password changes allowed.")
+
+        default:
+            if let url = URL(string: "https://www.apple.com/support") {
+                NSWorkspace.shared.open(url)
+            } else {
+                myLogger.log(.base, "Could not create default support URL.")
+            }
         }
     }
 
-    fileprivate func subVariables(_ url: String) -> String? {
-        // TODO: get e-mail address as a variable
-        var createdURL = url
-        if let domain = defaults.string(forKey: Preferences.aDDomain) {
-            createdURL = createdURL.replacingOccurrences(of: "<<domain>>", with: domain)
+    /// Expands variables like `<<domain>>`, `<<fullname>>`, `<<serial>>`, `<<shortname>>` in a URL template.
+    private func subVariables(_ template: String) -> String? {
+        let ud = UserDefaults.standard
+
+        guard
+            let domain = ud.string(forKey: Preferences.aDDomain),
+            let fullNameRaw = ud.string(forKey: Preferences.displayName),
+            let shortName = ud.string(forKey: Preferences.userShortName)
+        else {
+            myLogger.log(.base, "Missing required preferences for password change URL.")
+            return nil
         }
 
-        guard let domain = defaults.string(forKey: Preferences.aDDomain),
-            let fullName = defaults.string(forKey: Preferences.displayName)?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed),
-            let serial = getSerial().addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed),
-            let shortName = defaults.string(forKey: Preferences.userShortName)
-            else {
-                myLogger.logit(.base, message: "Could not create password change URL.")
-                return nil
+        // Percent-encode values for use in URL query context.
+        let allowed = CharacterSet.urlQueryAllowed
+        guard
+            let fullName = fullNameRaw.addingPercentEncoding(withAllowedCharacters: allowed),
+            let serial = getSerial().addingPercentEncoding(withAllowedCharacters: allowed)
+        else {
+            myLogger.log(.base, "Failed to percent-encode URL variables.")
+            return nil
         }
-        createdURL = createdURL.replacingOccurrences(of: "<<domain>>", with: domain)
-        createdURL = createdURL.replacingOccurrences(of: "<<fullname>>", with: fullName)
-        createdURL = createdURL.replacingOccurrences(of: "<<serial>>", with: serial)
-        createdURL = createdURL.replacingOccurrences(of: "<<shortname>>", with: shortName)
-        return createdURL
+
+        var url = template
+        url = url.replacingOccurrences(of: "<<domain>>", with: domain)
+        url = url.replacingOccurrences(of: "<<fullname>>", with: fullName)
+        url = url.replacingOccurrences(of: "<<serial>>", with: serial)
+        url = url.replacingOccurrences(of: "<<shortname>>", with: shortName)
+        return url
     }
 }

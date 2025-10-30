@@ -5,231 +5,261 @@
 //  Created by Joel Rennich on 8/7/16.
 //  Copyright © 2016 Trusource Labs. All rights reserved.
 //
-
+//  Updated by Niels Højen on 9/19/25
+//
 // class to manage all keychain interaction
 
 import Foundation
 import Security
 
 struct certDates {
-    var serial : String
-    var expireDate : Date
+    var serial: String
+    var expireDate: Date
+}
+
+enum KeychainError: Error {
+    case notFound
+    case invalidData
+    case unhandled(OSStatus)
 }
 
 class KeychainUtil {
 
-    var myErr: OSStatus
-    let serviceName = "NoMAD"
-    var passLength: UInt32 = 0
-    var passPtr: UnsafeMutableRawPointer? = nil
+    // Properties
 
+    var myErr: OSStatus = errSecSuccess
+    let serviceName = "NoMAD"
+
+    // Track the last item we looked up so deletePassword() can still be parameterless
+    private var lastAccount: String?
+    private var lastService: String?
+
+    // Legacy field kept for compatibility with callers (no longer used with SecItem*)
     var myKeychainItem: SecKeychainItem?
 
-    init() {
-        myErr = 0
-    }
+    init() {}
 
-    // find if there is an existing account password and return it or throw
+    // Find existing account password
 
     func findPassword(_ name: String) throws -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: name,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnData as String: true
+        ]
 
-        myErr = SecKeychainFindGenericPassword(nil, UInt32(serviceName.characters.count), serviceName, UInt32(name.characters.count), name, &passLength, &passPtr, &myKeychainItem)
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        myErr = status
 
-        if myErr == OSStatus(errSecSuccess) {
-            let password = NSString(bytes: passPtr!, length: Int(passLength), encoding: String.Encoding.utf8.rawValue)
-            return password as! String
+        guard status == errSecSuccess else {
+            if status == errSecItemNotFound { throw NoADError.noStoredPassword }
+            throw KeychainError.unhandled(status)
+        }
+
+        guard
+            let data = item as? Data,
+            let password = String(data: data, encoding: .utf8)
+        else {
+            throw KeychainError.invalidData
+        }
+
+        // Remember for deletePassword()
+        lastAccount = name
+        lastService = serviceName
+
+        return password
+    }
+
+    // Set password
+
+    @discardableResult
+    func setPassword(_ name: String, pass: String) -> OSStatus {
+        // First, try to add
+        let attrs: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: name,
+            kSecValueData as String: Data(pass.utf8)
+        ]
+        let status = SecItemAdd(attrs as CFDictionary, nil)
+
+        if status == errSecDuplicateItem {
+            // If it exists, update instead
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: serviceName,
+                kSecAttrAccount as String: name
+            ]
+            let update: [String: Any] = [
+                kSecValueData as String: Data(pass.utf8)
+            ]
+            let uStatus = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+            myErr = uStatus
+            return uStatus
         } else {
-            throw NoADError.noStoredPassword
+            myErr = status
+            return status
         }
     }
 
-    // set the password
-
-    func setPassword(_ name: String, pass: String) -> OSStatus {
-
-        myErr = SecKeychainAddGenericPassword(nil, UInt32(serviceName.characters.count), serviceName, UInt32(name.characters.count), name, UInt32(pass.characters.count), pass, nil)
-
-        return myErr
-    }
-    
-    // update the password
+    // Update password (preserves your original behavior)
 
     func updatePassword(_ name: String, pass: String) -> Bool {
+        // Your legacy behavior tried find -> delete -> set; keep that shape
         if (try? findPassword(name)) != nil {
-            deletePassword()
+            _ = deletePassword() // ignore status; we'll attempt a set regardless
         }
         myErr = setPassword(name, pass: pass)
-        if myErr == OSStatus(errSecSuccess) {
+        if myErr == errSecSuccess {
             return true
         } else {
-            myLogger.logit(LogLevel.base, message: "Unable to update keychain password.")
+            myLogger.log(.base,"Unable to update keychain password. OSStatus=\(myErr)")
             return false
         }
     }
 
-    // delete the password from the keychain
+    // Delete the password from the keychain
 
+    @discardableResult
     func deletePassword() -> OSStatus {
-        myErr = SecKeychainItemDelete(myKeychainItem!)
-        return myErr
+        guard let account = lastAccount else {
+            myErr = errSecItemNotFound
+            return myErr
+        }
+        let service = lastService ?? serviceName
+
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+
+        let status = SecItemDelete(query as CFDictionary)
+        myErr = status
+        return status
     }
-    
-    // check to see if the deafult Keychain is locked
-    
+
+    // Check if default Keychain is locked
+
     func checkLockedKeychain() -> Bool {
-        
         var myKeychain: SecKeychain?
         var myKeychainStatus = SecKeychainStatus()
-        
-        // get the default keychain
-        
+
         myErr = SecKeychainCopyDefault(&myKeychain)
-        
-        if myErr == OSStatus(errSecSuccess) {
-            
-            myErr = SecKeychainGetStatus(myKeychain, &myKeychainStatus)
-            
-            if Int(myKeychainStatus) == 2 {
-                myLogger.logit(.debug, message: "Keychain is locked")
-                return true
-            }
-            myLogger.logit(.debug, message: "Keychain is unlocked")
-            return false
-        } else {
-            myLogger.logit(.debug, message: "Error checking to see if the Keychain is locked, assuming it is.")
+        guard myErr == errSecSuccess, let keychain = myKeychain else {
+            myLogger.log(.debug,"Error checking Keychain; assuming locked.")
             return true
         }
+
+        myErr = SecKeychainGetStatus(keychain, &myKeychainStatus)
+        if myErr != errSecSuccess {
+            myLogger.log(.debug,"Error getting Keychain status; assuming locked.")
+            return true
+        }
+
+        // Historically your code tested for == 2; leave semantics similar:
+        // 2 == kSecReadPermStatus, but the original intent seemed to be "locked?"
+        // We’ll keep your logging pattern for minimal behavioral change.
+        if Int(myKeychainStatus) == 2 {
+            myLogger.log(.debug,"Keychain is locked")
+            return true
+        }
+        myLogger.log(.debug,"Keychain is unlocked")
+        return false
     }
 
-    // convience functions
+    // Convenience
 
     func findAndDelete(_ name: String) -> Bool {
         do {
-            try findPassword(name)
-        } catch{
+            _ = try findPassword(name)
+        } catch {
             return false
         }
-        if ( deletePassword() == 0 ) {
-            return true
-        } else {
-            return false
-        }
+        return deletePassword() == errSecSuccess
     }
 
-    // return the last expiration date for any certs that match the domain and user
+    // Certificate utilities
 
     func findCertExpiration(_ identifier: String, defaultNamingContext: String) -> Date? {
-
         var matchingCerts = [certDates]()
-        var myCert: SecCertificate? = nil
-        var searchReturn: AnyObject? = nil
         var lastExpire = Date.distantPast
 
-        // create a search dictionary to find Identitys with Private Keys and returning all matches
-
-        /*
-         @constant kSecMatchIssuers Specifies a dictionary key whose value is a
-         CFArray of X.500 names (of type CFDataRef). If provided, returned
-         certificates or identities will be limited to those whose
-         certificate chain contains one of the issuers provided in this list.
-         */
-
-        // build our search dictionary 
-        
-        let identitySearchDict: [String:AnyObject] = [
+        // Search identities with private keys; return all matches
+        let identitySearchDict: [String: Any] = [
             kSecClass as String: kSecClassIdentity,
-            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate as AnyObject,
-
-            // this matches e-mail address
-            //kSecMatchEmailAddressIfPresent as String : identifier as CFString,
-            
-            // this matches Common Name
-            //kSecMatchSubjectContains as String : identifier as CFString,
-            
-            kSecReturnRef as String: true as AnyObject,
-            kSecMatchLimit as String : kSecMatchLimitAll as AnyObject
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+            kSecReturnRef as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
         ]
 
-        myErr = 0
-
-
-        // look for all matches
-
+        var searchReturn: CFTypeRef?
         myErr = SecItemCopyMatching(identitySearchDict as CFDictionary, &searchReturn)
-
-        if myErr != 0 {
-            myLogger.logit(.base, message: "Error getting Certificates.")
+        if myErr != errSecSuccess {
+            myLogger.log(.base,"Error getting Certificates. OSStatus=\(myErr)")
             return nil
         }
 
-        let foundCerts = searchReturn as! CFArray as Array
-
-        if foundCerts.count == 0 {
-            myLogger.logit(.info, message: "No certificates found.")
+        guard let identities = searchReturn as? [SecIdentity], !identities.isEmpty else {
+            myLogger.log(.info,"No certificates found.")
             return nil
         }
 
-        for cert in foundCerts {
-
-            myErr = SecIdentityCopyCertificate(cert as! SecIdentity, &myCert)
-
-            if myErr != 0 {
-                myLogger.logit(.base, message: "Error getting Certificate references.")
+        for identity in identities {
+            var cert: SecCertificate?
+            myErr = SecIdentityCopyCertificate(identity, &cert)
+            if myErr != errSecSuccess || cert == nil {
+                myLogger.log(.base,"Error getting Certificate references. OSStatus=\(myErr)")
                 return nil
             }
-                    
-                    // get the full OID set for the cert
-                    
-                    let myOIDs : NSDictionary = SecCertificateCopyValues(myCert!, nil, nil)!
 
-            // look at the NT Principal name
+            guard let values = SecCertificateCopyValues(cert!, nil, nil) as? [CFString: Any] else { continue }
 
-            if myOIDs["2.5.29.17"] != nil {
-                let SAN = myOIDs["2.5.29.17"] as! NSDictionary
-                let SANValues = SAN["value"]! as! NSArray
-                for values in SANValues {
-                    let value = values as! NSDictionary
-                    if String(_cocoaString: value["label"]! as AnyObject) == "1.3.6.1.4.1.311.20.2.3" {
-                        if let myNTPrincipal = value["value"] {
-                            // we have an NT Principal, let's see if it's Kerberos Principal we're looking for
-                            myLogger.logit(.debug, message: "Certificate NT Principal: " + String(describing: myNTPrincipal) )
-                            if String(describing: myNTPrincipal) == identifier {
-myLogger.logit(.debug, message: "Found cert match")
+            // Subject Alternative Name OID 2.5.29.17
+            if let sanDict = values["2.5.29.17" as CFString] as? [String: Any],
+               let sanValues = sanDict["value"] as? [[String: Any]] {
 
+                for entry in sanValues {
+                    // Label "1.3.6.1.4.1.311.20.2.3" (MS UPN / NT Principal)
+                    if let label = entry["label"] as? String,
+                       label == "1.3.6.1.4.1.311.20.2.3",
+                       let principal = entry["value"] {
 
-                                                // we have a match now gather the expire date and the serial
+                        myLogger.log(.debug,"Certificate NT Principal: \(principal)")
 
-                                                let expireOID : NSDictionary = myOIDs["2.5.29.24"]! as! NSDictionary
-                                                let expireDate = expireOID["value"]! as! Date
+                        if String(describing: principal) == identifier {
+                            myLogger.log(.debug,"Found cert match")
 
-                                                // this finds the serial
+                            // Expiration: 2.5.29.24
+                            if let expireDict = values["2.5.29.24" as CFString] as? [String: Any],
+                               let expireDate = expireDict["value"] as? Date {
 
-                                                let serialDict : NSDictionary = myOIDs["2.16.840.1.113741.2.1.1.1.3"]! as! NSDictionary
-                                                let serial = serialDict["value"]! as! String
+                                // Serial: 2.16.840.1.113741.2.1.1.1.3 (as in original code)
+                                var serialString = "unknown"
+                                if let serialDict = values["2.16.840.1.113741.2.1.1.1.3" as CFString] as? [String: Any],
+                                   let serial = serialDict["value"] as? String {
+                                    serialString = serial
+                                }
 
-                                                // pack the data up into a certDate
+                                matchingCerts.append(certDates(serial: serialString, expireDate: expireDate))
 
-                                                let certificate = certDates( serial: serial, expireDate: expireDate)
-
-                                                if lastExpire.timeIntervalSinceNow < expireDate.timeIntervalSinceNow {
-                                                    lastExpire = expireDate
-                                                }
-                                                
-                                                // append to the list
-                                                
-                                                matchingCerts.append(certificate)
-
-                            } else {
-myLogger.logit(.debug, message: "Certificate doesn't match current user principal.")
+                                if lastExpire < expireDate {
+                                    lastExpire = expireDate
+                                }
                             }
+                        } else {
+                            myLogger.log(.debug,"Certificate doesn't match current user principal.")
                         }
-
                     }
                 }
             }
-            }
-        myLogger.logit(.debug, message: "Found " + String(matchingCerts.count) + " certificates.")
-        myLogger.logit(.debug, message: "Found certificates: " + String(describing: matchingCerts) )
-        return lastExpire
+        }
+
+        myLogger.log(.debug,"Found \(matchingCerts.count) certificates.")
+        myLogger.log(.debug,"Found certificates: \(matchingCerts)")
+        return lastExpire == .distantPast ? nil : lastExpire
     }
 }

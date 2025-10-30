@@ -8,6 +8,7 @@
 
 
 /// A convenience name for `UserDefaults.standard`
+@MainActor
 let defaults = UserDefaults.standard
 
 /// The preference keys for the NoMAD defaults domain.

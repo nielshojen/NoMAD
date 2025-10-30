@@ -12,7 +12,7 @@ protocol LoginWindowDelegate {
     func updateUserInfo()
 }
 
-let resetNotificationKey = Notification(name: Notification.Name(rawValue: "resetPassword"), object: nil)
+@MainActor let resetNotificationKey = Notification(name: Notification.Name(rawValue: "resetPassword"), object: nil)
 
 class LoginWindow: NSWindowController, NSWindowDelegate {
     
@@ -64,7 +64,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
         changePasswordField1.stringValue = ""
         changePasswordField2.stringValue = ""
         setWindowToLogin()
-        NotificationCenter.default.post(updateNotification)
+        NotificationCenter.default.post(name: .updateNow, object: nil)
         delegate?.updateUserInfo()
     }
     
@@ -121,8 +121,8 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     alertController.messageText = "PasswordExpire".translate
                     alertController.addButton(withTitle: "Change Password")
                     alertController.beginSheetModal(for: self.window!, completionHandler: { [unowned self] (returnCode) -> Void in
-                        if returnCode == NSAlertFirstButtonReturn {
-                            myLogger.logit(.base, message:myError!)
+                        if returnCode == NSApplication.ModalResponse.alertFirstButtonReturn {
+                            myLogger.log(.base, myError!)
                             self.setWindowToChange()
                         }
                     })
@@ -133,7 +133,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     signInSpinner.isHidden = true
                     signInSpinner.stopAnimation(nil)
                     logInButton.isEnabled = true
-                    myLogger.logit(.base, message:myError!)
+                    myLogger.log(.base, myError!)
                     EXIT_FAILURE
                 //
                 default:
@@ -143,7 +143,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     signInSpinner.isHidden = true
                     signInSpinner.stopAnimation(nil)
                     logInButton.isEnabled = true
-                    myLogger.logit(.base, message:myError!)
+                    myLogger.log(.base, myError!)
                     EXIT_FAILURE
                 }
                 return
@@ -171,7 +171,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     if let blockList = defaults.array(forKey: Preferences.localPasswordSyncDontSyncNetworkUsers) {
                         for user in blockList {
                             if user as! String == userNameChecked {
-                                myLogger.logit(.debug, message: "User on network block list, not syncing password.")
+                                myLogger.log(.debug,  "User on network block list, not syncing password.")
                                 doLocalPasswordSync = false
                             }
                         }
@@ -182,7 +182,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     if let blocklist = defaults.array(forKey: Preferences.localPasswordSyncDontSyncLocalUsers) {
                         for user in blocklist {
                             if user as! String == NSUserName() {
-                                myLogger.logit(.debug, message: "User on local block list, not syncing password.")
+                                myLogger.log(.debug,  "User on local block list, not syncing password.")
                                 doLocalPasswordSync = false
                             }
                         }
@@ -193,11 +193,11 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     if defaults.bool(forKey: Preferences.localPasswordSyncOnMatchOnly) {
                         // check to see if local name matches network name
                         
-                        myLogger.logit(.debug, message: "Checking to see if user names match before syncing password.")
+                        myLogger.log(.debug,  "Checking to see if user names match before syncing password.")
                         
                         if NSUserName() != userName.stringValue {
                             // names match let's set the sync and preflight
-                            myLogger.logit(.debug, message: "User names don't match, not syncing password.")
+                            myLogger.log(.debug,  "User names don't match, not syncing password.")
                             doLocalPasswordSync = false
                         }
                     }
@@ -225,7 +225,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             
             if consoleUserIsAD && consoleUserPasswordResult != "Invalid" {
                 
-                myLogger.logit(LogLevel.debug, message: "Checking if keychain password needs to be changed.")
+                myLogger.log(LogLevel.debug,  "Checking if keychain password needs to be changed.")
                 
                 let keychainUtil = KeychainUtil()
                 
@@ -233,7 +233,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                 
                 do {
                     storedPassword = try keychainUtil.findPassword(userNameChecked) } catch {
-                        myLogger.logit(LogLevel.debug, message: "Can't get password from keychain.")
+                        myLogger.log(LogLevel.debug,  "Can't get password from keychain.")
                         storedPassword = currentPassword
                 }
                 
@@ -247,9 +247,9 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                         // we need to update the keychain password to the new one
                         do {
                             try noMADUser.changeKeychainPassword(storedPassword, newPassword1: currentPassword, newPassword2: currentPassword)
-                            myLogger.logit(LogLevel.debug, message: "Updating keychain password to the new AD password.")
+                            myLogger.log(LogLevel.debug,  "Updating keychain password to the new AD password.")
                         } catch {
-                            myLogger.logit(LogLevel.debug, message: "Couldn't update keychain password to the new AD password.")
+                            myLogger.log(LogLevel.debug,  "Couldn't update keychain password to the new AD password.")
                         }
                     }
                 }
@@ -264,9 +264,9 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                 do {
                     try noMADUser.updateKeychainItem(currentPassword, newPassword2: currentPassword)
                 } catch let error as NoMADUserError {
-                    myLogger.logit(LogLevel.base, message: error.description)
+                    myLogger.log(LogLevel.base,  error.description)
                 } catch {
-                    myLogger.logit(LogLevel.base, message: "Unknown error updating keychain item")
+                    myLogger.log(LogLevel.base,  "Unknown error updating keychain item")
                 }
             }
             // If the console user's password is incorrect AND
@@ -275,10 +275,10 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             // Then prompt the user for their password
             
             if consoleUserPasswordResult != "Valid" && doLocalPasswordSync && !consoleUserIsAD {
-                myLogger.logit(LogLevel.debug, message:"Local user's password does not match remote user.")
-                myLogger.logit(LogLevel.debug, message:"Local Sync is enabled.")
-                myLogger.logit(LogLevel.debug, message:"Console user is not an AD account.")
-                myLogger.logit(LogLevel.debug, message:"Lets try to sync the passwords, prompting user.")
+                myLogger.log(LogLevel.debug, "Local user's password does not match remote user.")
+                myLogger.log(LogLevel.debug, "Local Sync is enabled.")
+                myLogger.log(LogLevel.debug, "Console user is not an AD account.")
+                myLogger.log(LogLevel.debug, "Lets try to sync the passwords, prompting user.")
                 let alertController = NSAlert()
                 // TODO: replace with localized text
                 
@@ -293,7 +293,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                 localPassword.becomeFirstResponder()
                 
                 guard self.window != nil else {
-                    myLogger.logit(LogLevel.debug, message: "Window does not exist.")
+                    myLogger.log(LogLevel.debug,  "Window does not exist.")
                     signInSpinner.isHidden = true
                     signInSpinner.stopAnimation(nil)
                     logInButton.isEnabled = true
@@ -304,8 +304,8 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                 
                 
                 alertController.beginSheetModal(for: self.window!, completionHandler: { [unowned self] (returnCode) -> Void in
-                    myLogger.logit(LogLevel.debug, message: "Sheet Modal completed")
-                    if ( returnCode == NSAlertFirstButtonReturn ) {
+                    myLogger.log(LogLevel.debug,  "Sheet Modal completed")
+                    if ( returnCode == NSApplication.ModalResponse.alertFirstButtonReturn ) {
                         let currentLocalPassword = localPassword.stringValue
                         let newPassword = self.Password.stringValue
                         let consoleUserPasswordResult = noMADUser.checkCurrentConsoleUserPassword(currentLocalPassword)
@@ -317,9 +317,9 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                             alertController.messageText = "InvalidPassword".translate
                             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
                             if myError != nil {
-                                myLogger.logit(.base, message:myError!)
+                                myLogger.log(.base, myError!)
                             }
-                            myLogger.logit(.base, message:"Local password wrong.")
+                            myLogger.log(.base, "Local password wrong.")
                             self.signInSpinner.isHidden = true
                             self.signInSpinner.stopAnimation(nil)
                             self.logInButton.isEnabled = true
@@ -327,7 +327,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                             // TODO: figure out if this is the proper way to handle this.
                             return
                         }
-                        myLogger.logit(.base, message:"Local password is right. Syncing.")
+                        myLogger.log(.base, "Local password is right. Syncing.")
                         
                         do {
                             try noMADUser.changeCurrentConsoleUserPassword(currentLocalPassword, newPassword1: newPassword, newPassword2: newPassword, forceChange: true)
@@ -340,7 +340,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                             let alertController = NSAlert()
                             alertController.messageText = myError!
                             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
-                            myLogger.logit(LogLevel.debug, message:myError!)
+                            myLogger.log(LogLevel.debug, myError!)
                             self.signInSpinner.isHidden = true
                             self.signInSpinner.stopAnimation(nil)
                             self.logInButton.isEnabled = true
@@ -352,25 +352,25 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                         do {
                             try noMADUser.changeKeychainPassword(currentLocalPassword, newPassword1: newPassword, newPassword2: newPassword)
                         } catch {
-                            myLogger.logit(LogLevel.base, message: "Error changing keychain password")
+                            myLogger.log(LogLevel.base,  "Error changing keychain password")
                             myError = "Could not change your local keychain password."
                         }
                         self.close()
                     } else {
-                        myLogger.logit(.base, message:"Local sync cancelled by user.")
+                        myLogger.log(.base, "Local sync cancelled by user.")
                     }
                 })
                 
             } else {
-                myLogger.logit(LogLevel.info, message: "Not syncing local account because: ")
+                myLogger.log(LogLevel.info,  "Not syncing local account because: ")
                 if consoleUserPasswordResult == "Valid" {
-                    myLogger.logit(LogLevel.info, message: "Console user's password matches AD already.")
+                    myLogger.log(LogLevel.info,  "Console user's password matches AD already.")
                 }
                 if !doLocalPasswordSync {
-                    myLogger.logit(LogLevel.info, message: "The user/admin doesn't have local password sync enabled.")
+                    myLogger.log(LogLevel.info,  "The user/admin doesn't have local password sync enabled.")
                 }
                 if consoleUserIsAD {
-                    myLogger.logit(LogLevel.info, message: "Console user is AD account.")
+                    myLogger.log(LogLevel.info,  "Console user is AD account.")
                 }
                 self.Password.stringValue = ""
                 signInSpinner.isHidden = true
@@ -382,7 +382,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             let alertController = NSAlert()
             alertController.messageText = nomadUserError.description
             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
-            myLogger.logit(.base, message:myError!)
+            myLogger.log(.base, myError!)
             EXIT_FAILURE
             self.Password.stringValue = ""
             signInSpinner.isHidden = true
@@ -393,7 +393,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             let alertController = NSAlert()
             alertController.messageText = "Unknown error."
             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
-            myLogger.logit(.base, message:myError!)
+            myLogger.log(.base, myError!)
             EXIT_FAILURE
             self.Password.stringValue = ""
             signInSpinner.isHidden = true
@@ -406,7 +406,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
         
         if defaults.string(forKey: Preferences.signInCommand) != "" {
             let myResult = cliTask(defaults.string(forKey: Preferences.signInCommand)!)
-            myLogger.logit(LogLevel.base, message: myResult)
+            myLogger.log(LogLevel.base,  myResult)
         }
         
         signInSpinner.isHidden = true
@@ -451,7 +451,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                 alertController.messageText = "PasswordChangeSuccessful".translate
                 
                 alertController.beginSheetModal(for: self.window!, completionHandler: {( response ) in
-                    if ( response == 0 ) {
+                    if ( response.rawValue == 0 ) {
                         
                         // login via kinit here with the new password
                         
@@ -481,7 +481,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     }
                 })
             }
-            myLogger.logit(.base, message:myError)
+            myLogger.log(.base, myError)
         } else {
             changePasswordSpinner.isHidden = true
             changePasswordSpinner.stopAnimation(nil)
@@ -502,7 +502,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
         
         if defaults.string(forKey: Preferences.signInCommand) != "" {
             let myResult = cliTask(defaults.string(forKey: Preferences.signInCommand)!)
-            myLogger.logit(LogLevel.base, message: myResult)
+            myLogger.log(LogLevel.base,  myResult)
         }
     }
     
@@ -578,11 +578,11 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
      var myError: String = ""
      
      if (currentPassword.isEmpty || newPassword1.isEmpty || newPassword2.isEmpty) {
-     myLogger.logit(.base, message:"Some of the fields are empty")
+     myLogger.log(.base, "Some of the fields are empty")
      myError = "All fields must be filled in"
      return myError
      } else {
-     myLogger.logit(.notice, message:"All fields are filled in, continuing")
+     myLogger.log(.notice, "All fields are filled in, continuing")
      }
      // If the user entered the same value for both password fields.
      if ( newPassword1 == newPassword2) {
@@ -593,7 +593,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
      if (localPasswordSync == 1 ) && myError == "" {
      do { try testLocalPassword(currentPassword) }
      catch {
-     myLogger.logit(.info, message:"Local password check Swift = no")
+     myLogger.log(.info, "Local password check Swift = no")
      myError = "Your current local password does not match your AD password."
      }
      }
@@ -616,7 +616,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
      // Update the keychain password
      if (localPasswordSync == 1 ) && myError == "" {
      if (ChangePassword.changeKeychainPassword(currentPassword, newPassword1) == 0) {
-     myLogger.logit(.info, message:"Error changing local keychain")
+     myLogger.log(.info, "Error changing local keychain")
      myError = "Could not change your local keychain password."
      }
      }
@@ -626,7 +626,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
      if (localPasswordSync == 1 ) && myError == "" {
      do { try changeLocalPassword( currentPassword, newPassword: newPassword1) }
      catch {
-     myLogger.logit(.base, message:"Local password change failed")
+     myLogger.log(.base, "Local password change failed")
      myError = "Local password change failed"
      }
      }
@@ -654,7 +654,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
         let query = try ODQuery.init(node: node, forRecordTypes: kODRecordTypeUsers, attribute: kODAttributeTypeRecordName, matchType: UInt32(kODMatchEqualTo), queryValues: myUser, returnAttributes: kODAttributeTypeNativeOnly, maximumResults: 0)
         let result = try query.resultsAllowingPartial(false)
         let recordRef: ODRecordRef = result[0] as! ODRecordRef
-        if ODRecordChangePassword(recordRef, oldPassword as CFString!, newPassword as CFString!, nil) {
+        if ODRecordChangePassword(recordRef, oldPassword as CFString?, newPassword as CFString?, nil) {
             return true
         } else {
             return false
@@ -662,7 +662,7 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
     }
     
     fileprivate func sendResetMessage() -> Void {
-        myLogger.logit(.base, message:"Need to reset user's password.")
+        myLogger.log(.base, "Need to reset user's password.")
         NotificationQueue.default.enqueue(resetNotificationKey, postingStyle: .now, coalesceMask: .onName, forModes: nil)
     }
 }

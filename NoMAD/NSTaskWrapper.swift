@@ -27,7 +27,7 @@ public func cliTask( _ command: String, arguments: [String]? = nil) -> String {
             var x = 0
 
             for line in commandPieces {
-                if line.characters.last == "\\" {
+                if line.last == "\\" {
                     commandPieces[x] = commandPieces[x].replacingOccurrences(of: "\\", with: " ") + commandPieces.remove(at: x+1)
                     x -= 1
                 }
@@ -89,7 +89,7 @@ public func cliTaskNoTerm( _ command: String) -> String {
         var x = 0
 
         for line in commandPieces {
-            if line.characters.last == "\\" {
+            if line.last == "\\" {
                 commandPieces[x] = commandPieces[x].replacingOccurrences(of: "\\", with: " ") + commandPieces.remove(at: x+1)
                 x -= 1
             }
@@ -124,7 +124,7 @@ public func cliTaskNoTerm( _ command: String) -> String {
     myTask.launch()
 
     let data = myPipe.fileHandleForReading.readDataToEndOfFile()
-    let output = NSString(data: data, encoding: String.Encoding.utf8.rawValue) as! String
+    let output = NSString(data: data, encoding: String.Encoding.utf8.rawValue)! as String
 
     return output
 }
@@ -146,14 +146,13 @@ public func getConsoleUser() -> String {
 
 public func getSerial() -> String {
 
-    guard let platformExpert: io_service_t = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOPlatformExpertDevice")),
-        let platformSerialNumberKey: CFString = kIOPlatformSerialNumberKey as CFString? else
-    {
+    let platformExpert = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+    if platformExpert == 0 {
         return "Unknown"
     }
 
-    let serialNumberAsCFString = IORegistryEntryCreateCFProperty(platformExpert, platformSerialNumberKey, kCFAllocatorDefault, 0)
-    let serialNumber = serialNumberAsCFString?.takeUnretainedValue() as! String
+    let serialNumberAsCFString = IORegistryEntryCreateCFProperty(platformExpert, kIOPlatformSerialNumberKey as CFString, kCFAllocatorDefault, 0)
+    let serialNumber = serialNumberAsCFString?.takeUnretainedValue() as? String ?? "Unknown"
     return serialNumber
 
 }
@@ -186,7 +185,7 @@ private func which(_ command: String) -> String {
     task.launch()
 
     let data = whichPipe.fileHandleForReading.readDataToEndOfFile()
-    let output = NSString(data: data, encoding: String.Encoding.utf8.rawValue) as! String
+    let output = NSString(data: data, encoding: String.Encoding.utf8.rawValue)! as String
     
     if output == "" {
         NSLog("Binary doesn't exist")
@@ -195,3 +194,4 @@ private func which(_ command: String) -> String {
     return output.components(separatedBy: "\n").first!
     
 }
+

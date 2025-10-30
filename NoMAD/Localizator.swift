@@ -8,22 +8,38 @@
 
 import Foundation
 
-class Localizator : NSObject {
+/// Concurrency-safe, immutable localizer that reads `Languages.plist` once.
+struct Localizator: Sendable {
+    static let shared = Localizator()
 
-    static let sharedInstance = Localizator()
+    private let table: [String: String]
 
-    lazy var localizableDictionary: [String:AnyObject] = {
-        if let path = Bundle.main.path(forResource: "Languages", ofType: "plist") {
-            return NSDictionary(contentsOfFile: path) as! [String : AnyObject]
+    private init(bundle: Bundle = .main) {
+        // Expected plist shape: { "SomeKey": { "value": "Localized text" }, ... }
+        if let url = bundle.url(forResource: "Languages", withExtension: "plist"),
+           let data = try? Data(contentsOf: url),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+
+            var flat: [String: String] = [:]
+            flat.reserveCapacity(plist.count)
+
+            for (k, v) in plist {
+                if let dict = v as? [String: Any],
+                   let value = dict["value"] as? String {
+                    flat[k] = value
+                }
+            }
+            self.table = flat
+        } else {
+            // If the file is missing, keep the table empty.
+            self.table = [:]
+            // Optionally: print or send to your logger here.
+            // Task { await myLogger.log(.base, "Languages.plist not found") }
         }
-        fatalError("Localizable file NOT found")
-    }()
-
-    func translate(_ string: String) -> String {
-        guard let localizedString = localizableDictionary[string]?["value"] else {
-            assertionFailure("Missing translation for: \(string)")
-            return ""
-        }
-        return localizedString as! String
     }
-}
+
+    /// Returns the localized string, or the key itself if missing.
+    func translate(_ key: String) -> String {
+        table[key] ?? key
+    }
+} 

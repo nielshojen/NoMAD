@@ -5,25 +5,19 @@
 //  Created by Joel Rennich on 5/5/17.
 //  Copyright © 2017 NoMAD. All rights reserved.
 //
+//  Updated by Niels Højen on 9/19/25
+//
 
 import Foundation
 
-// password policy
+// Immutable category sets are concurrency-safe
+private let CAPS: Set<Character>    = Set("ABCDEFGHIJKLKMNOPQRSTUVWXYZ")
+private let LOWERS: Set<Character>  = Set("abcdefghijklmnopqrstuvwxyz")
+private let NUMBERS: Set<Character> = Set("1234567890")
+// includes backslash and forward slash
+private let SYMBOLS: Set<Character> = Set("!\"@#$%^&*()_-+={}[]|:;<>,.?~`\\/")
 
-private let caps: Set<Character> = Set("ABCDEFGHIJKLKMNOPQRSTUVWXYZ".characters)
-private let lowers: Set<Character> = Set("abcdefghijklmnopqrstuvwxyz".characters)
-private let numbers: Set<Character> = Set("1234567890".characters)
-private let symbols: Set<Character> = Set("!\"@#$%^&*()_-+={}[]|:;<>,.?~`\\/".characters)
-private var passwordPolicy = [String : AnyObject ]()
-
-private var minLength: String = "0"
-private var minUpperCase: String = "0"
-private var minLowerCase: String = "0"
-private var minNumber: String = "0"
-private var minSymbol: String = "0"
-private var minMatches: String = "0"
-
-struct complexityPolicy {
+struct ComplexityPolicy {
     var minLength: Int
     var minUpperCase: Int
     var minLowerCase: Int
@@ -33,92 +27,109 @@ struct complexityPolicy {
     var excludeUsername: Bool
 }
 
-class PasswordPolicy {
+final class PasswordPolicy {
 
-    var policyObject = complexityPolicy(minLength: 0, minUpperCase: 0, minLowerCase: 0, minNumber: 0, minSymbol: 0, minMatches: 0, excludeUsername: false)
+    var policyObject = ComplexityPolicy(
+        minLength: 0, minUpperCase: 0, minLowerCase: 0,
+        minNumber: 0, minSymbol: 0, minMatches: 0,
+        excludeUsername: false
+    )
 
-    init(policy: [AnyHashable: Any]? ) {
+    /// Accepts your original `[AnyHashable: Any]?` and parses safely.
+    init(policy: [AnyHashable: Any]?) {
+        guard let dict = policy else { return }
 
-        for item in policy! {
+        func intFrom(_ any: Any) -> Int? {
+            if let i = any as? Int { return i }
+            if let n = any as? NSNumber { return n.intValue }
+            if let s = any as? String { return Int(s) }
+            return nil
+        }
+        func boolFrom(_ any: Any) -> Bool? {
+            if let b = any as? Bool { return b }
+            if let n = any as? NSNumber { return n.boolValue }
+            if let s = any as? String {
+                // Accept "true"/"false"/"1"/"0"
+                let lower = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if lower == "true" || lower == "1" { return true }
+                if lower == "false" || lower == "0" { return false }
+            }
+            return nil
+        }
 
-            print(item)
-
-            switch item.key as! String {
-            case "minLength" :
-                policyObject.minLength = Int(item.value as! String)!
-            case "minUpperCase" :
-                policyObject.minUpperCase = Int(item.value as! String)!
-            case "minLowerCase" :
-                policyObject.minLowerCase = Int(item.value as! String)!
-            case "minNumber" :
-                policyObject.minNumber = Int(item.value as! String)!
-            case "minSymbol" :
-                policyObject.minSymbol = Int(item.value as! String)!
-            case "minMatches" :
-                policyObject.minMatches = Int(item.value as! String)!
-            case "excludeUsername" :
-                policyObject.excludeUsername = Bool(item.value as! String)!
+        for (k, v) in dict {
+            guard let key = k as? String else { continue }
+            switch key {
+            case "minLength":
+                if let x = intFrom(v) { policyObject.minLength = x }
+            case "minUpperCase":
+                if let x = intFrom(v) { policyObject.minUpperCase = x }
+            case "minLowerCase":
+                if let x = intFrom(v) { policyObject.minLowerCase = x }
+            case "minNumber":
+                if let x = intFrom(v) { policyObject.minNumber = x }
+            case "minSymbol":
+                if let x = intFrom(v) { policyObject.minSymbol = x }
+            case "minMatches":
+                if let x = intFrom(v) { policyObject.minMatches = x }
+            case "excludeUsername":
+                if let b = boolFrom(v) { policyObject.excludeUsername = b }
             default:
-                myLogger.logit(.debug, message: "Unable to set password policy: \(item.key)")
+                myLogger.log(.debug, "Unable to set password policy: \(key)")
             }
         }
     }
 
-    // safety functions
+    // Kept for symmetry; add checks if you want.
+    func checkPolicy() { }
 
-    func checkPolicy() {
-
-    }
-
-    func checkPassword(pass: String, username: String="") -> String {
-
+    /// Returns an empty string when the password satisfies the policy,
+    /// otherwise a concatenated human-readable list of issues.
+    func checkPassword(pass: String, username: String = "") -> String {
         var result = ""
 
-        let capsOnly = String(pass.characters.filter({ (caps.contains($0))}))
-        let lowerOnly = String(pass.characters.filter({ (lowers.contains($0))}))
-        let numberOnly = String(pass.characters.filter({ (numbers.contains($0))}))
-        let symbolOnly = String(pass.characters.filter({ (symbols.contains($0))}))
+        // Category counts (no .characters needed)
+        let capsCount   = pass.filter { CAPS.contains($0) }.count
+        let lowerCount  = pass.filter { LOWERS.contains($0) }.count
+        let numberCount = pass.filter { NUMBERS.contains($0) }.count
+        let symbolCount = pass.filter { SYMBOLS.contains($0) }.count
 
         var totalMatches = 0
 
-        if pass.characters.count < policyObject.minLength {
+        if pass.count < policyObject.minLength {
             result.append("Length requirement not met.\n")
         }
 
-        if capsOnly.characters.count < policyObject.minUpperCase {
+        if capsCount < policyObject.minUpperCase {
             result.append("Upper case character requirement not met.\n")
-        } else {
-            totalMatches += 1
-        }
+        } else { totalMatches += 1 }
 
-        if lowerOnly.characters.count < policyObject.minLowerCase {
+        if lowerCount < policyObject.minLowerCase {
             result.append("Lower case character requirement not met.\n")
-        } else {
-            totalMatches += 1
-        }
+        } else { totalMatches += 1 }
 
-        if numberOnly.characters.count < policyObject.minNumber {
+        if numberCount < policyObject.minNumber {
             result.append("Numeric character requirement not met.\n")
-        } else {
-            totalMatches += 1
-        }
+        } else { totalMatches += 1 }
 
-        if symbolOnly.characters.count < policyObject.minSymbol {
+        if symbolCount < policyObject.minSymbol {
             result.append("Symbolic character requirement not met.\n")
-        } else {
-            totalMatches += 1
-        }
+        } else { totalMatches += 1 }
 
-        if totalMatches >= policyObject.minMatches && policyObject.minMatches != 0 && pass.characters.count >= policyObject.minLength {
+        // If minMatches is set, allow success when enough categories match and length is OK
+        if policyObject.minMatches != 0,
+           totalMatches >= policyObject.minMatches,
+           pass.count >= policyObject.minLength {
             result = ""
         }
 
-        if policyObject.excludeUsername && pass.contains(username) {
-            result.append("Password can not contain user name.")
+        if policyObject.excludeUsername, !username.isEmpty {
+            // (optional) case-insensitive check is usually what you want:
+            if pass.range(of: username, options: [.caseInsensitive]) != nil {
+                result.append("Password can not contain user name.")
+            }
         }
 
         return result
     }
-
-
 }

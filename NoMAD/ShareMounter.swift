@@ -27,8 +27,7 @@ class ShareMounter {
     init() {
         // read in the preference files
 
-
-        if defaults.bool(forKey: Preferences.showHome) {
+        if UserDefaults.standard.bool(forKey: Preferences.showHome) {
             //NSLog("Looking for ShareMounter files")
             //prefs = try! ["/Library/Preferences/ShareMounter.plist", NSHomeDirectory() + "/Library/Preferences/ShareMounter.plist"]
             /*
@@ -42,9 +41,9 @@ class ShareMounter {
         prefs = [""]
     }
 
-    func mount() {
+    @MainActor func mount() {
 
-        let myGroups = defaults.array(forKey: Preferences.groups)
+        let myGroups = UserDefaults.standard.array(forKey: Preferences.groups)
 
         for share in all_shares {
             for group in myGroups! {
@@ -86,10 +85,15 @@ class ShareMounter {
         return dict
     }
 
-    func asyncMountShare(_ serverAddress: String) {
+    @MainActor func asyncMountShare(_ serverAddress: String) {
 
-        let escapedAddress = serverAddress.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed)
-        let shareAddress = URL(string: escapedAddress!)!
+        guard
+            let escapedAddress = serverAddress.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+            let shareAddress = URL(string: escapedAddress)
+        else {
+            myLogger.log(.base, "Invalid share address: \(serverAddress)")
+            return
+        }
 
         // TODO: ensure the URL is reachable before attempting to mount
 
@@ -99,9 +103,15 @@ class ShareMounter {
         var requestID: AsyncRequestID? = nil
         let queue = DispatchQueue.main
 
-        NetFSMountURLAsync(shareAddress as CFURL!,
+        guard let userPrincipal = UserDefaults.standard.string(forKey: Preferences.userPrincipal),
+              !userPrincipal.isEmpty else {
+            myLogger.log(.base, "User principal not set; cannot mount share.")
+            return
+        }
+
+        NetFSMountURLAsync(shareAddress as CFURL,
                            nil,
-                           defaults.string(forKey: Preferences.userPrincipal)! as CFString!,
+                           userPrincipal as CFString,
                            nil,
                            nil,
                            mount_options,

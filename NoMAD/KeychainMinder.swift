@@ -8,6 +8,7 @@
 
 import Foundation
 
+@MainActor
 let keychainMinder = KeychainMinder()
 
 class KeychainMinder : NSWindowController, NSWindowDelegate {

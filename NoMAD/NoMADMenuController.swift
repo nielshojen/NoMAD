@@ -37,7 +37,7 @@ let preferencesWindow = PreferencesWindow()
 let passwordChangeWindow = PasswordChangeWindow()
 let loginWindow = LoginWindow()
 
-class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate, PreferencesWindowDelegate, NSMenuDelegate, NSUserNotificationCenterDelegate {
+class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordChangeDelegate, PreferencesWindowDelegate, NSMenuDelegate, @MainActor NSUserNotificationCenterDelegate {
     @objc
     // menu item connections
     @IBOutlet weak var NoMADMenu: NSMenu!
@@ -104,7 +104,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
     var selfService: SelfServiceType?
 
-    let statusItem = NSStatusBar.system().statusItem(withLength: NSVariableStatusItemLength)
+    let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     
     let PKINITMenuItem = NSMenuItem()
     
@@ -113,20 +113,20 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
     /// Fired when the menu loads the first time
     override func awakeFromNib() {
 
-        myLogger.logit(.base, message:"---Starting NoMAD---")
+        myLogger.log(.base, "---Starting NoMAD---")
         
         // check for locked keychains
         
         if myKeychainutil.checkLockedKeychain() && defaults.bool(forKey: Preferences.lockedKeychainCheck) {
             // notify on the keychain
-            myLogger.logit(.base, message: "Keychain is locked, showing notification.")
+            myLogger.log(.base, "Keychain is locked, showing notification.")
             keychainMinder.window?.forceToFrontAndFocus(nil)
         }
         
         while myKeychainutil.checkLockedKeychain() && defaults.bool(forKey: Preferences.lockedKeychainCheck) {
             // pause until Keychain is fixed
-            myLogger.logit(.base, message: "Waiting for keychain to unlock.")
-            RunLoop.current.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
+            myLogger.log(.base, "Waiting for keychain to unlock.")
+            RunLoop.current.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
         }
 
         // AppleEvents
@@ -246,7 +246,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
         }
 
         // find out if a Self Service Solution exists - hide the menu item if it's not there
-        myLogger.logit(.notice, message:"Looking for Self Service applications")
+        myLogger.log(.notice, "Looking for Self Service applications")
         
         if !defaults.bool(forKey: Preferences.hideGetSoftware) {
         if let discoveredService = SelfServiceManager().discoverSelfService() {
@@ -256,16 +256,16 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             }
         } else {
             NoMADMenuGetSoftware.isHidden = true
-            myLogger.logit(.info, message:"Not using Self Service.")
+            myLogger.log(.info, "Not using Self Service.")
         }
         } else {
             NoMADMenuGetSoftware.isHidden = true
-            myLogger.logit(.info, message:"Not using Self Service.")
+            myLogger.log(.info, "Not using Self Service.")
         }
 
         if defaults.bool(forKey: Preferences.hideHelp) {
             NoMADMenuGetHelp.isHidden = true
-            myLogger.logit(.info, message:"Not using Get Help.")
+            myLogger.log(.info, "Not using Get Help.")
         } else {
             if let menuTitle = defaults.string(forKey: Preferences.menuGetHelp) {
                 NoMADMenuGetHelp.title = menuTitle
@@ -342,22 +342,22 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             myErr = myKerbUtil.getKerbCredentials(myPass, userPrinc)
 
             while ( !myKerbUtil.finished ) {
-                RunLoop.current.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
+                RunLoop.current.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
             }
 
             if myErr == nil {
-                myLogger.logit(.base, message:"Automatically logged in.")
+                myLogger.log(.base, "Automatically logged in.")
 
                 cliTask("/usr/bin/kswitch -p " +  userPrinc)
 
                 // fire off the SignInCommand script if there is one
                 if defaults.string(forKey: Preferences.signInCommand) != "" {
                     let myResult = cliTask(defaults.string(forKey: Preferences.signInCommand)!)
-                    myLogger.logit(.base, message: myResult)
+                    myLogger.log(.base, myResult)
                 }
                 return
             } else if (myErr?.contains("Preauthentication failed"))! {
-                myLogger.logit(.base, message:"Autologin password error.")
+                myLogger.log(.base, "Autologin password error.")
                 // password failed, let's delete it so as to not fail again
                 var myKeychainItem: SecKeychainItem?
                 var myErr: OSStatus
@@ -367,22 +367,22 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                 let name = defaults.string(forKey: Preferences.lastUser)! + "@" + defaults.string(forKey: Preferences.kerberosRealm)!
 
                 myErr = SecKeychainFindGenericPassword(nil,
-                                                       UInt32(serviceName.characters.count),
+                                                       UInt32(serviceName.count),
                                                        serviceName,
-                                                       UInt32(name.characters.count),
+                                                       UInt32(name.count),
                                                        name,
                                                        &passLength,
                                                        &passPtr, &myKeychainItem)
                 if (myErr == 0) {
                     SecKeychainItemDelete(myKeychainItem!)
                 } else {
-                    myLogger.logit(.base, message:"Error deleting Keychain entry.")
+                    myLogger.log(.base, "Error deleting Keychain entry.")
                 }
                 // now show the window
                 loginWindow.window!.forceToFrontAndFocus(nil)
                 return
             } else  {
-                myLogger.logit(.base, message:"Error attempting to automatically log in.")
+                myLogger.log(.base, "Error attempting to automatically log in.")
                 loginWindow.window!.forceToFrontAndFocus(nil)
                 return
             }
@@ -412,9 +412,9 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             let name = defaults.string(forKey: Preferences.lastUser)! + "@" + defaults.string(forKey: Preferences.kerberosRealm)!
 
             myErr = SecKeychainFindGenericPassword(nil,
-                                                   UInt32(serviceName.characters.count),
+                                                   UInt32(serviceName.count),
                                                    serviceName,
-                                                   UInt32(name.characters.count),
+                                                   UInt32(name.count),
                                                    name,
                                                    &passLength,
                                                    &passPtr, &myKeychainItem)
@@ -422,7 +422,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             if (myErr == 0) {
                 SecKeychainItemDelete(myKeychainItem!)
             } else {
-                myLogger.logit(.base, message:"Error deleting Keychain entry.")
+                myLogger.log(.base, "Error deleting Keychain entry.")
             }
         } else {
             //loginWindow.window!.forceToFrontAndFocus(nil)
@@ -434,7 +434,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
         if defaults.string(forKey: Preferences.signOutCommand) != "" {
             let myResult = cliTask(defaults.string(forKey: Preferences.signInCommand)!)
-            myLogger.logit(LogLevel.base, message: myResult)
+            myLogger.log(LogLevel.base, myResult)
         }
         userInformation.connected = false
         lastStatusCheck = Date().addingTimeInterval(-5000)
@@ -467,7 +467,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
         let libHandle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY)
         let sym = dlsym(libHandle, "SACLockScreenImmediate")
-        typealias myFunction = @convention(c) (Void) -> Void
+        typealias myFunction = @convention(c) () -> Void
         let SACLockScreenImmediate = unsafeBitCast(sym, to: myFunction.self)
         SACLockScreenImmediate()
     }
@@ -481,17 +481,17 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
     // opens up a self service portal - this should only be shown if Self Service exists on the machine
     @IBAction func NoMADMenuClickGetSoftware(_ sender: NSMenuItem) {
         guard let selfService = selfService else {
-            myLogger.logit(.info, message:"Not using Self Service.")
+            myLogger.log(.info, "Not using Self Service.")
             return
         }
 
         switch selfService {
         case .casper:
-            NSWorkspace.shared().launchApplication("/Applications/Self Service.app")
+            NSWorkspace.shared.launchApplication("/Applications/Self Service.app")
         case .lanrev:
             cliTask("/Library/Application\\ Support/LANrev\\ Agent/LANrev\\ Agent.app/Contents/MacOS/LANrev\\ Agent --ShowOnDemandPackages")
         case .munki:
-            NSWorkspace.shared().launchApplication("/Applications/Managed Software Center.app")
+            NSWorkspace.shared.launchApplication("/Applications/Managed Software Center.app")
         case .custom:
             cliTask("/usr/bin/open " + defaults.string(forKey: Preferences.selfServicePath)!)
         }
@@ -506,9 +506,9 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
     // if specified by the preferences, this shows a CLI one-liner
     @IBAction func NoMADMenuClickHiddenItem1(_ sender: NSMenuItem) {
-        myLogger.logit(.base, message: "Executing command: " + defaults.string(forKey: Preferences.userCommandTask1)! )
+        myLogger.log(.base, "Executing command: " + defaults.string(forKey: Preferences.userCommandTask1)! )
         let myResult = cliTask(defaults.string(forKey: Preferences.userCommandTask1)!)
-        myLogger.logit(.base, message:myResult)
+        myLogger.log(.base, myResult)
     }
 
     // shows the preferences window
@@ -518,12 +518,12 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
     // quit when asked
     @IBAction func NoMADMenuClickQuit(_ sender: NSMenuItem) {
-        NSApplication.shared().terminate(self)
+        NSApplication.shared.terminate(self)
     }
 
     // show PKINITer when asked
 
-    func smartcardSignIn() {
+    @objc func smartcardSignIn() {
         launchPKINITer()
     }
 
@@ -590,8 +590,8 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                 )})
 
             while caTestWait {
-                RunLoop.current.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
-                myLogger.logit(.debug, message: "Waiting for CA test to complete.")
+                RunLoop.current.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
+                myLogger.log(.debug, "Waiting for CA test to complete.")
             }
 
             if !caSSLTest {
@@ -600,7 +600,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                 if alerts {
                     certAlertController.runModal()
                 } else {
-                    myLogger.logit(.base, message: "Automatic cert error: " + "CertConnectionError".translate)
+                    myLogger.log(.base, "Automatic cert error: " + "CertConnectionError".translate)
                 }
             } else {
 
@@ -614,7 +614,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             if alerts {
                 certAlertController.runModal()
             } else {
-                myLogger.logit(.base, message: "Automatic cert error: " + "CAConfigError".translate)
+                myLogger.log(.base, "Automatic cert error: " + "CAConfigError".translate)
             }
 
         }
@@ -628,29 +628,29 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
     // send copious logs to the console
     @IBAction func NoMADMenuClickSpewLogs(_ sender: AnyObject) {
-        myLogger.logit(.base, message:"---- Spew Logs ----")
+        myLogger.log(.base, "---- Spew Logs ----")
 
-        myLogger.logit(.base, message:"User information state:")
-        myLogger.logit(.base, message:"Realm: " + userInformation.realm)
-        myLogger.logit(.base, message:"Domain: " + userInformation.domain)
-        myLogger.logit(.base, message:"LDAP Server: " + userInformation.myLDAPServers.currentServer)
-        myLogger.logit(.base, message:"LDAP Server Naming Context: " + userInformation.myLDAPServers.defaultNamingContext)
-        myLogger.logit(.base, message:"Password expiration default: " + String(userInformation.serverPasswordExpirationDefault))
-        myLogger.logit(.base, message:"Password aging: " + String(userInformation.passwordAging))
-        myLogger.logit(.base, message:"Connected: " + String(userInformation.connected))
-        myLogger.logit(.base, message:"Status: " + userInformation.status)
-        myLogger.logit(.base, message:"User short name: " + getConsoleUser())
-        myLogger.logit(.base, message:"User long name: " + NSUserName())
-        myLogger.logit(.base, message:"User principal: " + userInformation.userPrincipal)
-        myLogger.logit(.base, message:"TGT expires: " + String(describing: userInformation.myLDAPServers.tickets.expire))
-        myLogger.logit(.base, message:"User password set date: " + String(describing: userInformation.userPasswordSetDate))
-        myLogger.logit(.base, message:"User password expire date: " + String(describing: userInformation.userPasswordExpireDate))
-        myLogger.logit(.base, message:"User home share: " + userInformation.userHome)
+        myLogger.log(.base, "User information state:")
+        myLogger.log(.base, "Realm: " + userInformation.realm)
+        myLogger.log(.base, "Domain: " + userInformation.domain)
+        myLogger.log(.base, "LDAP Server: " + userInformation.myLDAPServers.currentServer)
+        myLogger.log(.base, "LDAP Server Naming Context: " + userInformation.myLDAPServers.defaultNamingContext)
+        myLogger.log(.base, "Password expiration default: " + String(userInformation.serverPasswordExpirationDefault))
+        myLogger.log(.base, "Password aging: " + String(userInformation.passwordAging))
+        myLogger.log(.base, "Connected: " + String(userInformation.connected))
+        myLogger.log(.base, "Status: " + userInformation.status)
+        myLogger.log(.base, "User short name: " + getConsoleUser())
+        myLogger.log(.base, "User long name: " + NSUserName())
+        myLogger.log(.base, "User principal: " + userInformation.userPrincipal)
+        myLogger.log(.base, "TGT expires: " + String(describing: userInformation.myLDAPServers.tickets.expire))
+        myLogger.log(.base, "User password set date: " + String(describing: userInformation.userPasswordSetDate))
+        myLogger.log(.base, "User password expire date: " + String(describing: userInformation.userPasswordExpireDate))
+        myLogger.log(.base, "User home share: " + userInformation.userHome)
 
-        myLogger.logit(.base, message:"---- User Record ----")
+        myLogger.log(.base, "---- User Record ----")
         logEntireUserRecord()
-        myLogger.logit(.base, message:"---- Kerberos Tickets ----")
-        myLogger.logit(.base, message:(userInformation.myLDAPServers.tickets.returnAllTickets()))
+        myLogger.log(.base, "---- Kerberos Tickets ----")
+        myLogger.log(.base, (userInformation.myLDAPServers.tickets.returnAllTickets()))
 
     }
 
@@ -742,7 +742,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             NoMADMenuPreferences.isEnabled = false
             NoMADMenuSpewLogs.isHidden = true
 
-            myLogger.logit(.notice, message:NSLocalizedString("NoMADMenuController-PreferencesDisabled", comment: "Log; Text; Preferences Disabled"))
+            myLogger.log(.notice, NSLocalizedString("NoMADMenuController-PreferencesDisabled", comment: "Log; Text; Preferences Disabled"))
         }
 
         return true
@@ -771,7 +771,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
     func userNotificationCenter(_ center: NSUserNotificationCenter, didActivate notification: NSUserNotification) {
         if notification.actionButtonTitle == "NoMADMenuController-ChangePassword".translate {
-            myLogger.logit(.base, message: "Initiating user password change.")
+            myLogger.log(.base, "Initiating user password change.")
             if defaults.string(forKey: Preferences.changePasswordType) != "Kerberos"  {
                 PasswordChange().passwordChange()
             } else {
@@ -779,7 +779,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             }
 
         } else if notification.actionButtonTitle == "SignIn".translate {
-            myLogger.logit(.base, message: "Initiating unannounced password change recovery.")
+            myLogger.log(.base, "Initiating unannounced password change recovery.")
             // kill the tickets and show the loginwindow
             cliTask("/usr/bin/kdestroy")
 
@@ -787,7 +787,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
            if let command = defaults.string(forKey: Preferences.signOutCommand) {
                 let myResult = cliTask(command)
-                myLogger.logit(LogLevel.base, message: myResult)
+                myLogger.log(LogLevel.base, myResult)
             }
             
             loginWindow.window!.forceToFrontAndFocus(nil)
@@ -800,11 +800,11 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
     // pulls user's entire LDAP record when asked
     @objc func logEntireUserRecord() {
         let myResult = userInformation.myLDAPServers.returnFullRecord("sAMAccountName=" + defaults.string(forKey: Preferences.lastUser)!)
-        myLogger.logit(.base, message:myResult)
+        myLogger.log(.base, myResult)
     }
 
     // everything to do on a network change
-    func doTheNeedfull() {
+    @objc func doTheNeedfull() {
 
         if ( self.userInformation.myLDAPServers.getDomain() == "not set" ) {
             //self.userInformation.myLDAPServers.tickets.getDetails()
@@ -815,15 +815,15 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
     }
 
     // simple function to renew tickets
-    func renewTickets(){
+    @objc func renewTickets(){
         cliTask("/usr/bin/kinit -R")
         userInformation.myLDAPServers.tickets.getDetails()
         if defaults.bool(forKey: Preferences.verbose) == true {
-            myLogger.logit(.base, message:"Renewing tickets.")
+            myLogger.log(.base, "Renewing tickets.")
         }
     }
 
-    func animateMenuItem() {
+    @objc func animateMenuItem() {
         if statusItem.image == iconOnOn {
             statusItem.image = iconOffOff
         } else {
@@ -847,7 +847,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
         if defaults.bool(forKey: Preferences.useKeychain) && (defaults.string(forKey: Preferences.lastUser) != "" ) && !userInformation.myLDAPServers.tickets.state && userInformation.myLDAPServers.currentState {
 
-            myLogger.logit(.info, message: "Attempting to auto-login")
+            myLogger.log(.info, "Attempting to auto-login")
 
             // check if there's a last user
             var myPass = ""
@@ -857,7 +857,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             do {
                 myPass = try myKeychainutil.findPassword(userPrinc)
             } catch {
-                myLogger.logit(.base, message: "Unable to find password in keychain for auto-login.")
+                myLogger.log(.base, "Unable to find password in keychain for auto-login.")
                 updateUserInfo()
                 return
             }
@@ -866,11 +866,11 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             myErr = myKerbUtil.getKerbCredentials(myPass, userPrinc)
 
             while ( !myKerbUtil.finished ) {
-                RunLoop.current.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
+                RunLoop.current.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
             }
 
             if myErr == nil {
-                myLogger.logit(.base, message:"Automatically logged in.")
+                myLogger.log(.base, "Automatically logged in.")
 
                 cliTask("/usr/bin/kswitch -p " +  userPrinc)
 
@@ -881,17 +881,17 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                 // fire off the SignInCommand script if there is one
                 if defaults.string(forKey: Preferences.signInCommand) != "" {
                     let myResult = cliTask(defaults.string(forKey: Preferences.signInCommand)!)
-                    myLogger.logit(.base, message: myResult)
+                    myLogger.log(.base, myResult)
                 }
                 return
             } else if (myErr?.contains("Cannot contact any KDC for requested realm"))! {
-                myLogger.logit(.base, message:"Autologin can't find KDCs.")
+                myLogger.log(.base, "Autologin can't find KDCs.")
                 return
             } else if (myErr?.contains("kGSSMinorErrorCode=-1765328378"))! {
-                myLogger.logit(.base, message:"Autologin failed because of unkown user.")
+                myLogger.log(.base, "Autologin failed because of unkown user.")
                 return
             } else if (myErr?.contains("Preauthentication failed"))! {
-                myLogger.logit(.base, message:"Autologin password error.")
+                myLogger.log(.base, "Autologin password error.")
                 // password failed, let's delete it so as to not fail again
                 var myKeychainItem: SecKeychainItem?
                 var myErr: OSStatus
@@ -901,25 +901,25 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                 let name = defaults.string(forKey: Preferences.lastUser)! + "@" + defaults.string(forKey: Preferences.kerberosRealm)!
 
                 myErr = SecKeychainFindGenericPassword(nil,
-                                                       UInt32(serviceName.characters.count),
+                                                       UInt32(serviceName.count),
                                                        serviceName,
-                                                       UInt32(name.characters.count),
+                                                       UInt32(name.count),
                                                        name,
                                                        &passLength,
                                                        &passPtr, &myKeychainItem)
                 if (myErr == 0) {
                     SecKeychainItemDelete(myKeychainItem!)
                 } else {
-                    myLogger.logit(.base, message:"Error deleting Keychain entry.")
+                    myLogger.log(.base, "Error deleting Keychain entry.")
                 }
                 // now show the window
                 loginWindow.window!.forceToFrontAndFocus(nil)
             } else  {
-                myLogger.logit(.base, message:"Error attempting to automatically log in.")
+                myLogger.log(.base, "Error attempting to automatically log in.")
                 return
             }
         } else {
-            myLogger.logit(.base, message: "Auto-login not attempted.")
+            myLogger.log(.base, "Auto-login not attempted.")
         }
     }
 
@@ -955,7 +955,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
     }
 
 
-    func handleAppleEvent(_ event: NSAppleEventDescriptor, withReplyEvent: NSAppleEventDescriptor) {
+    @objc func handleAppleEvent(_ event: NSAppleEventDescriptor, withReplyEvent: NSAppleEventDescriptor) {
         let fullCommand = URL(string: (event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue)!)
 
         let command = fullCommand?.host
@@ -975,7 +975,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
              if self.userInformation.connected && self.userInformation.myLDAPServers.tickets.state {
             passwordChangeWindow.window!.forceToFrontAndFocus(nil)
              } else {
-                myLogger.logit(.debug, message: "User not currently signed in, unable to show change password window.")
+                myLogger.log(.debug, "User not currently signed in, unable to show change password window.")
             }
         case "prefs":
             preferencesWindow.window!.forceToFrontAndFocus(nil)
@@ -1009,7 +1009,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
         if !menuAnimated {
             menuAnimationTimer = Timer(timeInterval: 0.5, target: self, selector: #selector(animateMenuItem), userInfo: nil, repeats: true)
             //statusItem.menu = NSMenu()
-            RunLoop.main.add(menuAnimationTimer, forMode: RunLoopMode.defaultRunLoopMode)
+            RunLoop.main.add(menuAnimationTimer, forMode: RunLoop.Mode.default)
             menuAnimationTimer.fire()
             menuAnimated = true
         }
@@ -1078,7 +1078,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
         // write it back
 
         if change {
-            myLogger.logit(.base, message: "Adding keys to Chrome preferences.")
+            myLogger.log(.base, "Adding keys to Chrome preferences.")
 
             chromeDefaults?.set(chromeAuthServerArray?.joined(separator: ","), forKey: "AuthServerWhitelist")
             chromeDefaults?.set(chromeAuthNegotiateArray?.joined(separator: ","), forKey: "AuthNegotiateDelegateWhitelist")
@@ -1090,9 +1090,9 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
     // update the user info and build the actual menu
 
-    func updateUserInfo() {
+    @objc func updateUserInfo() {
 
-        myLogger.logit(.base, message:"Updating User Info")
+        myLogger.log(.base, "Updating User Info")
         updateRunning = true
 
         //startMenuAnimationTimer()
@@ -1115,29 +1115,29 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             let myReach = SCNetworkReachabilityCreateWithName(nil, host!)
             var flag = SCNetworkReachabilityFlags.reachable
 
-            myLogger.logit(.debug, message: "Starting reachability check.")
+            myLogger.log(.debug, "Starting reachability check.")
 
             if !SCNetworkReachabilityGetFlags(myReach!, &flag) {
-                myLogger.logit(.base, message: "Can't determine network reachability.")
+                myLogger.log(.base, "Can't determine network reachability.")
                 self.lastStatusCheck = Date()
             }
 
             if (flag.rawValue != UInt32(kSCNetworkFlagsReachable)) {
                 // network isn't reachable
-                myLogger.logit(.base, message: "Network is not reachable, delaying lookups.")
+                myLogger.log(.base, "Network is not reachable, delaying lookups.")
                 //self.lastStatusCheck = Date()
             }
             reachCheck = true
         })
 
         while !reachCheck && (abs(reachCheckDate.timeIntervalSinceNow) < 5) {
-            RunLoop.main.run(mode: RunLoopMode.defaultRunLoopMode, before: Date.distantFuture)
-            myLogger.logit(.debug, message: "Waiting for reachability check to return.")
-            myLogger.logit(.debug, message: "Counting... " + String(abs(reachCheckDate.timeIntervalSinceNow)))
+            RunLoop.main.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
+            myLogger.log(.debug, "Waiting for reachability check to return.")
+            myLogger.log(.debug, "Counting... " + String(abs(reachCheckDate.timeIntervalSinceNow)))
         }
 
         if !reachCheck {
-            myLogger.logit(.base, message: "Reachability check timed out.")
+            myLogger.log(.base, "Reachability check timed out.")
             self.lastStatusCheck = Date()
         }
 
@@ -1190,18 +1190,18 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
 
                             if defaults.string(forKey: Preferences.passwordExpireCustomAlert) != nil {
 
-                                let len = defaults.string(forKey: Preferences.passwordExpireCustomAlert)?.characters.count
+                                let len = defaults.string(forKey: Preferences.passwordExpireCustomAlert)?.count
 
                                 if Int(daysToGo) < defaults.integer(forKey: Preferences.passwordExpireCustomAlertTime) {
                                     let myMutableString = NSMutableAttributedString(string: defaults.string(forKey: Preferences.passwordExpireCustomAlert)!)
-                                    myMutableString.addAttribute(NSForegroundColorAttributeName, value: NSColor.red, range: NSRange(location: 0, length: len!))
+                                    myMutableString.addAttribute(NSAttributedString.Key.foregroundColor, value: NSColor.red, range: NSRange(location: 0, length: len!))
 
                                     self.statusItem.attributedTitle = myMutableString
                                     self.statusItem.attributedTitle = myMutableString
 
                                 } else if Int(daysToGo) < defaults.integer(forKey: Preferences.passwordExpireCustomWarnTime) {
                                     let myMutableString = NSMutableAttributedString(string: defaults.string(forKey: Preferences.passwordExpireCustomAlert)!)
-                                    myMutableString.addAttribute(NSForegroundColorAttributeName, value: NSColor.yellow, range: NSRange(location: 0, length: len!))
+                                    myMutableString.addAttribute(NSAttributedString.Key.foregroundColor, value: NSColor.yellow, range: NSRange(location: 0, length: len!))
 
                                     self.statusItem.attributedTitle = myMutableString
                                     self.statusItem.attributedTitle = myMutableString
@@ -1220,7 +1220,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                             } else {
 
                                 let myMutableString = NSMutableAttributedString(string: String(daysToGo) + "d".translate)
-                                myMutableString.addAttribute(NSForegroundColorAttributeName, value: NSColor.red, range: NSRange(location: 0, length: 2))
+                                myMutableString.addAttribute(NSAttributedString.Key.foregroundColor, value: NSColor.red, range: NSRange(location: 0, length: 2))
                                 self.statusItem.attributedTitle = myMutableString
                                 self.statusItem.attributedTitle = myMutableString
                                 self.NoMADMenuPasswordExpires.title = String(format: "NoMADMenuController-PasswordExpiresInDays".translate, String(daysToGo))
@@ -1385,7 +1385,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
             
             if myKeychainutil.checkLockedKeychain() && defaults.bool(forKey: Preferences.lockedKeychainCheck) {
                 // notify on the keychain
-                myLogger.logit(.base, message: "Keychain is locked, showing notification.")
+                myLogger.log(.base, "Keychain is locked, showing notification.")
                 keychainMinder.window?.forceToFrontAndFocus(nil)
             }
 
@@ -1405,7 +1405,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                     // TODO: suppress alerts 
                     
                     if defaults.bool(forKey: Preferences.getCertAutomatically) {
-                        myLogger.logit(.base, message: "Attempting to get certificate automatically.")
+                        myLogger.log(.base, "Attempting to get certificate automatically.")
                         self.getCert(false)
                         // set the date to now so we don't get a second cert
                         defaults.set(Date(), forKey: Preferences.lastCertificateExpiration)
@@ -1413,7 +1413,7 @@ class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate
                 }
             }
         } else {
-            myLogger.logit(.info, message:"Time between system checks is too short, delaying")
+            myLogger.log(.info, "Time between system checks is too short, delaying")
             
             // clear the menu animation
             self.updateRunning = false
