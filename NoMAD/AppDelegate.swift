@@ -8,6 +8,7 @@
 
 import Cocoa
 import SystemConfiguration
+import UserNotifications
 
 // Keep only the name globally; construct Notification instances when needed.
 extension Notification.Name {
@@ -15,7 +16,7 @@ extension Notification.Name {
 }
 
 @main
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
 
     var refreshTimer: Timer?
     var refreshActivity: NSBackgroundActivityScheduler?
@@ -29,6 +30,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         myLogger.log(.base, "NoMAD version: \(version)")
         myLogger.log(.base, "NoMAD build: \(build)")
         myLogger.log(.debug, "Current app preferences: \(UserDefaults.standard.dictionaryRepresentation())")
+
+        // Prepare UserNotifications (authorization + categories)
+        configureUserNotifications()
 
         // Network state change callback
         let changed: SCDynamicStoreCallBack = { _, _, _ in
@@ -114,4 +118,51 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self.refreshTimer = timer
         }
     }
+
+    // MARK: - UserNotifications setup
+
+    private func configureUserNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+
+        // Define actions
+        let changePasswordAction = UNNotificationAction(identifier: "ACTION_CHANGE_PASSWORD",
+                                                        title: "NoMADMenuController-ChangePassword".translate,
+                                                        options: [.foreground])
+        let signInAction = UNNotificationAction(identifier: "ACTION_SIGN_IN",
+                                                title: "SignIn".translate,
+                                                options: [.foreground])
+        let ignoreAction = UNNotificationAction(identifier: "ACTION_IGNORE",
+                                                title: "UserInformation-Ignore".translate,
+                                                options: [])
+
+        // Category used for most NoMAD actionable notifications
+        let nomadCategory = UNNotificationCategory(identifier: "NOMAD_CATEGORY",
+                                                   actions: [changePasswordAction, signInAction, ignoreAction],
+                                                   intentIdentifiers: [],
+                                                   options: [])
+
+        center.setNotificationCategories([nomadCategory])
+
+        // Request authorization
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+            if let error = error {
+                myLogger.log(.base, "UNUserNotification authorization error: \(error.localizedDescription)")
+            } else {
+                myLogger.log(.debug, "UNUserNotification authorization granted: \(granted)")
+            }
+        }
+    }
+
+    // Show banners even when app is frontmost (optional but typical for menu bar apps)
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
+    }
+
+    // We keep action handling inside NoMADMenuController (where the UI windows live),
+    // so we don’t do anything here beyond allowing presentation. The controller
+    // also sets itself as delegate; UNUserNotificationCenter supports multiple delegates poorly,
+    // but whichever sets last wins. This delegate is mainly for early app lifecycle.
 }

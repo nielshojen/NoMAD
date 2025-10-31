@@ -8,16 +8,16 @@
 
 #import "DNSResolver.h"
 
-#include <dns_util.h>
+// Removed deprecated dns_util.h
 #include <net/if.h>
 
 @interface DNSResolver ()
 
-@property (nonatomic, assign, readwrite) BOOL				finished;
-@property (nonatomic, copy,   readwrite) NSError			*error;
+@property (nonatomic, assign, readwrite) BOOL                finished;
+@property (nonatomic, copy,   readwrite) NSError            *error;
 
 // Private Properties
-@property (nonatomic, strong, readonly) NSMutableArray		*mutableQueryResponse;
+@property (nonatomic, strong, readonly) NSMutableArray      *mutableQueryResponse;
 
 @end
 
@@ -54,7 +54,7 @@
 }
 /*
  -(void)dealloc {
-	[self stop];
+    [self stop];
  }
  */
 
@@ -79,14 +79,14 @@
 }
 
 -(void)startInternal {
-    DNSServiceErrorType	err;
-    const char *		dnsNameCStr;
-    int					socketProtocol;
+    DNSServiceErrorType err;
+    const char *        dnsNameCStr;
+    int                 socketProtocol;
     int                 flags;
 
     // version (always 0), info (self because it's easy to reference?), retain, release, copyDescription
-    CFSocketContext		context = { 0, (__bridge void *) self, NULL, NULL, NULL };
-    CFRunLoopSourceRef	runLoopSource;
+    CFSocketContext     context = { 0, (__bridge void *) self, NULL, NULL, NULL };
+    CFRunLoopSourceRef  runLoopSource;
 
     // Start off with no errors.
     err = kDNSServiceErr_NoError;
@@ -168,7 +168,7 @@ static void DNSServiceRecordCallback(
                                      void *              context
                                      ) {
 
-    DNSResolver *		obj;
+    DNSResolver *       obj;
     obj = (__bridge DNSResolver *)context;
 
     if (errorCode == kDNSServiceErr_NoError) {
@@ -197,8 +197,8 @@ static void DNSSocketCallback(
                               void *                  info
                               ) {
 
-    DNSServiceErrorType	err;
-    DNSResolver *			obj;
+    DNSServiceErrorType err;
+    DNSResolver *           obj;
     obj = (__bridge DNSResolver *)info;
 
     err = DNSServiceProcessResult(obj->_dnsService);
@@ -207,70 +207,107 @@ static void DNSSocketCallback(
     }
 }
 
--(void)processRecord:(const void *)recordData length:(NSUInteger)recordLength {
-    NSMutableData *         resourceRecordData;
-    dns_resource_record_t *	resourceRecord;
-    uint8_t					u8;
-    uint16_t                u16;
-    uint32_t                u32;
-
-    //Creating the data to send to dns_parse_resource_record.
-    resourceRecordData = [NSMutableData data];
-
-    u8 = 0;
-    [resourceRecordData appendBytes:&u8 length:sizeof(u8)];
-    // DNS Type
-    uint16_t recordType = [self getTypeAsInt];
-    u16 = htons(recordType);
-    [resourceRecordData appendBytes:&u16 length:sizeof(u16)];
-    // DNS Class
-    u16 = htons(kDNSServiceClass_IN);
-    [resourceRecordData appendBytes:&u16 length:sizeof(u16)];
-    // TTL
-    u32 = htonl(666);
-    [resourceRecordData appendBytes:&u32 length:sizeof(u32)];
-    // Record Length
-    u16 = htons(recordLength);
-    [resourceRecordData appendBytes:&u16 length:sizeof(u16)];
-    [resourceRecordData appendBytes:recordData length:recordLength];
-
-    //Parse the record
-    resourceRecord = dns_parse_resource_record([resourceRecordData bytes], (uint32_t) [resourceRecordData length]);
-
-    if (resourceRecord != NULL) {
-
-        if ([self.queryType isEqualToString:@"SRV"]) {
-            NSString *	target = [NSString stringWithCString:resourceRecord->data.SRV->target encoding:NSASCIIStringEncoding];
-            if (target != nil) {
-                NSDictionary *  result;
-                NSIndexSet *    resultIndexSet;
-
-                result = [NSDictionary dictionaryWithObjectsAndKeys:
-                          [NSNumber numberWithUnsignedInt:resourceRecord->data.SRV->priority], kSRVResolverPriority,
-                          [NSNumber numberWithUnsignedInt:resourceRecord->data.SRV->weight],   kSRVResolverWeight,
-                          [NSNumber numberWithUnsignedInt:resourceRecord->data.SRV->port],     kSRVResolverPort,
-                          target,                                                  kSRVResolverTarget,
-                          nil
-                          ];
-                assert(result != nil);
-                
-                resultIndexSet = [NSIndexSet indexSetWithIndex:self.queryResults.count];
-                assert(resultIndexSet != nil);
-                
-                [self willChange:NSKeyValueChangeInsertion valuesAtIndexes:resultIndexSet forKey:@"results"];
-                [self.mutableQueryResponse addObject:result];
-                [self didChange:NSKeyValueChangeInsertion valuesAtIndexes:resultIndexSet forKey:@"results"];
-                
-                if ( (self.delegate != nil) && [self.delegate respondsToSelector:@selector(dnsResolver:didReceiveQueryResult:)] ) {
-                    [self.delegate dnsResolver:self didReceiveQueryResult:result];
-                }
-            }
-            
-        }
-        
-        dns_free_resource_record(resourceRecord);
+static NSString * DecodeDNSNameFromRData(const uint8_t *bytes, NSUInteger length, NSUInteger startOffset, NSUInteger *bytesConsumedOut) {
+    // Decodes a DNS name from RDATA starting at startOffset (labels, no compression).
+    // Returns NSString or nil on failure. Sets bytesConsumedOut to total bytes read (including final 0).
+    if (startOffset >= length) {
+        if (bytesConsumedOut) *bytesConsumedOut = 0;
+        return nil;
     }
-    
+
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
+    NSUInteger offset = startOffset;
+
+    while (offset < length) {
+        uint8_t labellen = bytes[offset];
+        offset += 1;
+
+        if (labellen == 0) {
+            // End of name
+            if (bytesConsumedOut) *bytesConsumedOut = (offset - startOffset);
+            // Join labels with dots. Empty name would be root; for SRV target it should be a hostname.
+            return [labels componentsJoinedByString:@"."];
+        }
+
+        // Per RFC 1035, label length must be <= 63 and not use compression pointers here.
+        if (labellen > 63) {
+            // Invalid label length for uncompressed RDATA
+            if (bytesConsumedOut) *bytesConsumedOut = 0;
+            return nil;
+        }
+
+        if (offset + labellen > length) {
+            if (bytesConsumedOut) *bytesConsumedOut = 0;
+            return nil;
+        }
+
+        NSData *labelData = [NSData dataWithBytes:&bytes[offset] length:labellen];
+        NSString *label = [[NSString alloc] initWithData:labelData encoding:NSASCIIStringEncoding];
+        if (label == nil) {
+            // Fallback: treat as UTF-8 if non-ASCII sneaks in
+            label = [[NSString alloc] initWithData:labelData encoding:NSUTF8StringEncoding];
+        }
+        if (label == nil) {
+            if (bytesConsumedOut) *bytesConsumedOut = 0;
+            return nil;
+        }
+
+        [labels addObject:label];
+        offset += labellen;
+    }
+
+    if (bytesConsumedOut) *bytesConsumedOut = 0;
+    return nil;
+}
+
+-(void)processRecord:(const void *)recordData length:(NSUInteger)recordLength {
+    // Parse only the RDATA for the RR type we requested. We avoid deprecated dns_util APIs.
+    if (recordData == NULL || recordLength == 0) {
+        return;
+    }
+
+    // Currently we only build results for SRV records in this method.
+    if (![self.queryType isEqualToString:@"SRV"]) {
+        // Other types can be added here if needed (e.g., PTR).
+        return;
+    }
+
+    const uint8_t *bytes = (const uint8_t *)recordData;
+    NSUInteger len = recordLength;
+
+    // SRV RDATA: priority(2) weight(2) port(2) target(<domain name>)
+    if (len < 2 + 2 + 2 + 1) {
+        // Not enough data for even an empty name
+        return;
+    }
+
+    uint16_t priority = (uint16_t)((bytes[0] << 8) | bytes[1]);
+    uint16_t weight   = (uint16_t)((bytes[2] << 8) | bytes[3]);
+    uint16_t port     = (uint16_t)((bytes[4] << 8) | bytes[5]);
+
+    NSUInteger nameOffset = 6;
+    NSUInteger consumed = 0;
+    NSString *target = DecodeDNSNameFromRData(bytes, len, nameOffset, &consumed);
+    if (target == nil || consumed == 0) {
+        // Failed to parse target name; ignore this record
+        return;
+    }
+
+    NSDictionary *result = @{
+        kSRVResolverPriority : @(priority),
+        kSRVResolverWeight   : @(weight),
+        kSRVResolverPort     : @(port),
+        kSRVResolverTarget   : target
+    };
+
+    NSIndexSet *resultIndexSet = [NSIndexSet indexSetWithIndex:self.queryResults.count];
+    [self willChange:NSKeyValueChangeInsertion valuesAtIndexes:resultIndexSet forKey:@"results"];
+    [self.mutableQueryResponse addObject:result];
+    [self didChange:NSKeyValueChangeInsertion valuesAtIndexes:resultIndexSet forKey:@"results"];
+
+    if ((self.delegate != nil) && [self.delegate respondsToSelector:@selector(dnsResolver:didReceiveQueryResult:)]) {
+        [self.delegate dnsResolver:self didReceiveQueryResult:result];
+    }
 }
 
 

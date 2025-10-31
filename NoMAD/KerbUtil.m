@@ -137,20 +137,20 @@ extern OSStatus SecKeychainResetLogin(UInt32 passwordLength, const void* passwor
 
 - (int) changeKeychainPassword:(NSString *)oldPassword :(NSString *)newPassword {
 
-    // set up some variables
+    // Note: SecKeychain APIs are deprecated on macOS 10.10+, but there is no
+    // non-deprecated public API to programmatically change the login keychain password.
+    // To avoid SecKeychainCopyDefault (deprecated), pass NULL to target the default login keychain.
 
-    SecKeychainRef myDefaultKeychain;
     OSErr err;
 
-    // get the default keychain path, then attempt to change the password on it
-
-    SecKeychainCopyDefault ( &myDefaultKeychain);
-
     NSLog(@"changing keychain password");
-    err = SecKeychainChangePassword ( myDefaultKeychain, (UInt32)oldPassword.length , [oldPassword UTF8String], (UInt32)newPassword.length, [newPassword UTF8String] );
+    err = SecKeychainChangePassword(NULL,
+                                    (UInt32)oldPassword.length,
+                                    [oldPassword UTF8String],
+                                    (UInt32)newPassword.length,
+                                    [newPassword UTF8String]);
 
     if ( err == noErr ) {
-        //if we're done we should go away
         NSLog(@"Password changed successfully");
         return 1;
     }

@@ -142,33 +142,37 @@ class KeychainUtil {
         return status
     }
 
-    // Check if default Keychain is locked
+    // Check if default Keychain is locked (no deprecated SecKeychain APIs)
 
     func checkLockedKeychain() -> Bool {
-        var myKeychain: SecKeychain?
-        var myKeychainStatus = SecKeychainStatus()
+        // We probe with a harmless query to infer lock state.
+        // Query something that likely doesn't exist, but is valid.
+        let probeQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            // Use our service to stay scoped, any account string is fine.
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: "__NoMAD_LockProbe__",
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnData as String: false
+        ]
 
-        myErr = SecKeychainCopyDefault(&myKeychain)
-        guard myErr == errSecSuccess, let keychain = myKeychain else {
-            myLogger.log(.debug,"Error checking Keychain; assuming locked.")
-            return true
-        }
+        let status = SecItemCopyMatching(probeQuery as CFDictionary, nil)
+        myErr = status
 
-        myErr = SecKeychainGetStatus(keychain, &myKeychainStatus)
-        if myErr != errSecSuccess {
-            myLogger.log(.debug,"Error getting Keychain status; assuming locked.")
-            return true
-        }
-
-        // Historically your code tested for == 2; leave semantics similar:
-        // 2 == kSecReadPermStatus, but the original intent seemed to be "locked?"
-        // We’ll keep your logging pattern for minimal behavioral change.
-        if Int(myKeychainStatus) == 2 {
+        switch status {
+        case errSecSuccess, errSecItemNotFound:
+            // Query executed; keychain is unlocked.
+            myLogger.log(.debug,"Keychain is unlocked")
+            return false
+        case errSecInteractionNotAllowed:
+            // Common when keychain is locked.
             myLogger.log(.debug,"Keychain is locked")
             return true
+        default:
+            // On any unexpected status, assume locked to be safe.
+            myLogger.log(.debug,"Error probing Keychain (status=\(status)); assuming locked.")
+            return true
         }
-        myLogger.log(.debug,"Keychain is unlocked")
-        return false
     }
 
     // Convenience

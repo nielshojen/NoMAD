@@ -9,6 +9,8 @@
 import Cocoa
 import SecurityFoundation
 import SystemConfiguration
+import IOKit
+import UserNotifications
 
 // Error codes
 enum NoADError: Error {
@@ -32,12 +34,13 @@ prefix func ~~(value: Int) -> Bool {
     return (value > 0) ? true : false
 }
 
-// for delegates
-let preferencesWindow = PreferencesWindow()
-let passwordChangeWindow = PasswordChangeWindow()
-let loginWindow = LoginWindow()
+// DELETE these global initializations
+// let preferencesWindow = PreferencesWindow()
+// let passwordChangeWindow = PasswordChangeWindow()
+// let loginWindow = LoginWindow()
 
-class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordChangeDelegate, PreferencesWindowDelegate, NSMenuDelegate, @MainActor NSUserNotificationCenterDelegate {
+@MainActor
+class NoMADMenuController: NSObject, LoginWindowDelegate, PasswordChangeDelegate, PreferencesWindowDelegate, NSMenuDelegate, NSMenuItemValidation, @MainActor UNUserNotificationCenterDelegate {
     @objc
     // menu item connections
     @IBOutlet weak var NoMADMenu: NSMenu!
@@ -62,19 +65,22 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
 
     let NoMADMenuHome = NSMenuItem()
 
-    // menu bar icons
+    // Instance properties (class is @MainActor, so no need to mark each one)
+    let preferencesWindow = PreferencesWindow()
+    let passwordChangeWindow = PasswordChangeWindow()
+    let loginWindow = LoginWindow()
 
+    // menu bar icons
     var iconOnOn = NSImage()
     var iconOnOff = NSImage()
     var iconOffOff = NSImage()
-    
     var myIconOn = NSImage()
     var myIconOff = NSImage()
-    
     var myIconOnDark = NSImage()
     var myIconOffDark = NSImage()
 
-    let userNotificationCenter = NSUserNotificationCenter.default
+    // Replaced NSUserNotificationCenter with UNUserNotificationCenter
+    let userNotificationCenter = UNUserNotificationCenter.current()
 
     var originalGetCertificateMenu : NSMenuItem!
     var originalGetCertificateMenuDate : NSMenuItem!
@@ -195,10 +201,14 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
         loginWindow.delegate = self
         passwordChangeWindow.delegate = self
         preferencesWindow.delegate = self
-        userNotificationCenter.delegate = self
 
-        // Allows us to force windows to show when menu clicked.
-        self.NoMADMenu.delegate = self
+        // Ensure delegate assignments occur on the main actor
+        Task { @MainActor in
+            // Set UNUserNotificationCenter delegate here to route actions to this controller
+            self.userNotificationCenter.delegate = self
+            // Allows us to force windows to show when menu clicked.
+            self.NoMADMenu.delegate = self
+        }
 
         // see if we should auto-configure
         setDefaults()
@@ -450,7 +460,7 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
 
         //  cliTask("/System/Library/CoreServices/Menu\\ Extras/User.menu/Contents/Resources/CGSession -suspend")
         let registry: io_registry_entry_t = IORegistryEntryFromPath(kIOMasterPortDefault, "IOService:/IOResources/IODisplayWrangler")
-        let _ = IORegistryEntrySetCFProperty(registry, "IORequestIdle" as CFString!, true as CFTypeRef!)
+        let _ = IORegistryEntrySetCFProperty(registry, "IORequestIdle" as CFString, kCFBooleanTrue as CFBoolean)
         IOObjectRelease(registry)
 
     }
@@ -556,7 +566,8 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
                     alertController.addButton(withTitle: "Cancel".translate)
                     alertController.addButton(withTitle: "RequestAnyway".translate)
 
-                    myResponse = alertController.runModal()
+                    let response = alertController.runModal()
+                    myResponse = response.rawValue
 
                     if myResponse == 1000 {
                         return
@@ -577,17 +588,22 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
             }
 
             // preflight that there aren't SSL issues
+
+            // Main-actor locals to record results; only mutated on main actor
             var caTestWait = true
             var caSSLTest = true
-            myWorkQueue.async(execute: {
-                self.testSite(caURL: certCATest, completionHandler: { (data, response, error) in
 
-                    if (error != nil) {
-                        caSSLTest = false
-                    }
+            // Call testSite directly; URLSession is already async.
+            self.testSite(caURL: certCATest, completionHandler: { [weak self] (_, _, error) in
+                let sslOK = (error == nil)
+                // hop to main actor to mutate locals
+                Task { @MainActor in
+                    caSSLTest = sslOK
                     caTestWait = false
+                    // keep self alive if needed later; nothing to do here on self
+                    _ = self
                 }
-                )})
+            })
 
             while caTestWait {
                 RunLoop.current.run(mode: RunLoop.Mode.default, before: Date.distantFuture)
@@ -663,7 +679,7 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
     }
 
     // this will update the menu when it's clicked
-    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         // Makes all NoMAD windows come to top
         // NSApp.activateIgnoringOtherApps(true)
 
@@ -750,51 +766,63 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
 
     // display a user notifcation
     func showNotification(_ title: String, text: String, date: Date, action: String) -> Void {
-        let notification = NSUserNotification()
-        notification.title = title
-        notification.informativeText = text
-        //notification.deliveryDate = date
-        if action != "" {
-            notification.hasActionButton = true
-            notification.actionButtonTitle = action.translate
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = text
+        content.sound = .default
+        // Use one category for all, and decide which actions to show by choosing identifiers.
+        // We’ll include all three actions in the category; user can pick the relevant one.
+        content.categoryIdentifier = "NOMAD_CATEGORY"
+
+        // Deliver immediately (we ignore the 'date' parameter, since previous code also delivered immediately)
+        let request = UNNotificationRequest(identifier: UUID().uuidString,
+                                            content: content,
+                                            trigger: nil)
+        userNotificationCenter.add(request) { error in
+            if let error = error {
+                myLogger.log(.base, "Failed to schedule notification: \(error.localizedDescription)")
+            }
         }
-        notification.soundName = NSUserNotificationDefaultSoundName
-        NSUserNotificationCenter.default.deliver(notification)
     }
 
-    // Notification delegates
+    // Notification delegates (UNUserNotificationCenterDelegate)
+    // We don’t need didDeliver; UN framework doesn’t have that callback.
+    // Handle user actions here.
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
 
-    // NSUserNotificationCenterDelegate implementation
-    func userNotificationCenter(_ center: NSUserNotificationCenter, didDeliver notification: NSUserNotification) {
-        //implementation
-    }
-
-    func userNotificationCenter(_ center: NSUserNotificationCenter, didActivate notification: NSUserNotification) {
-        if notification.actionButtonTitle == "NoMADMenuController-ChangePassword".translate {
+        let id = response.actionIdentifier
+        if id == "ACTION_CHANGE_PASSWORD" {
             myLogger.log(.base, "Initiating user password change.")
             if defaults.string(forKey: Preferences.changePasswordType) != "Kerberos"  {
                 PasswordChange().passwordChange()
             } else {
                 passwordChangeWindow.window!.forceToFrontAndFocus(nil)
             }
-
-        } else if notification.actionButtonTitle == "SignIn".translate {
+        } else if id == "ACTION_SIGN_IN" {
             myLogger.log(.base, "Initiating unannounced password change recovery.")
             // kill the tickets and show the loginwindow
             cliTask("/usr/bin/kdestroy")
 
             // fire off the SignOutCommand script if there is one
-
-           if let command = defaults.string(forKey: Preferences.signOutCommand) {
+            if let command = defaults.string(forKey: Preferences.signOutCommand) {
                 let myResult = cliTask(command)
                 myLogger.log(LogLevel.base, myResult)
             }
-            
             loginWindow.window!.forceToFrontAndFocus(nil)
-            
-        } else if notification.actionButtonTitle == "Ignore" {
-            return
+        } else if id == "ACTION_IGNORE" || id == UNNotificationDefaultActionIdentifier {
+            // default tap or ignore — nothing special
         }
+
+        completionHandler()
+    }
+
+    // When the app is frontmost, show banner/list + sound (also handled in AppDelegate)
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
     }
 
     // pulls user's entire LDAP record when asked
@@ -925,7 +953,7 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
 
     // change the menu item if it's dark
 
-    func interfaceModeChanged() {
+    @objc func interfaceModeChanged() {
         if UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleInterfaceStyle"] == nil {
             if !defaults.bool(forKey: Preferences.caribouTime) {
                 iconOnOn = myIconOn
@@ -1170,21 +1198,15 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
                         // if we're not logged in we disable some options
 
                         self.statusItem.toolTip = dateFormatter.string(from: self.userInformation.userPasswordExpireDate as Date)
-                        self.NoMADMenuTicketLife.title = "NoMADMenuController-NotLoggedIn".translate + " NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersionString"]!) + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
-
+                        self.NoMADMenuTicketLife.title = "NoMADMenuController-NotLoggedIn".translate + " NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersion"] ?? Bundle.main.infoDictionary!["CFBundleShortVersionString"] ?? "") + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
                     } else if self.userInformation.status == "Logged In" && self.userInformation.myLDAPServers.tickets.state || defaults.bool(forKey: Preferences.persistExpiration) {
                         self.statusItem.image = self.iconOnOn
-
-                        // if we're logged in we enable some options
-
-                        // self.NoMADMenuLogOut.enabled = true
-                        // self.NoMADMenuChangePassword.enabled = true
 
                         if self.userInformation.passwordAging {
 
                             self.statusItem.toolTip = dateFormatter.string(from: self.userInformation.userPasswordExpireDate as Date)
 
-                            self.NoMADMenuTicketLife.title = dateFormatter.string(from: self.userInformation.myLDAPServers.tickets.expire as Date) + " " + self.userInformation.myLDAPServers.currentServer + " NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersionString"]!) + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
+                            self.NoMADMenuTicketLife.title = dateFormatter.string(from: self.userInformation.myLDAPServers.tickets.expire as Date) + " " + self.userInformation.myLDAPServers.currentServer + " NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersion"] ?? Bundle.main.infoDictionary!["CFBundleShortVersionString"] ?? "") + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
 
                             let daysToGo = Int(abs(self.userInformation.userPasswordExpireDate.timeIntervalSinceNow)/86400)
 
@@ -1231,14 +1253,14 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
                             // we do this twice b/c doing it only once seems to make it less than full width
                             self.statusItem.title = ""
                             self.statusItem.title = ""
-                            self.NoMADMenuTicketLife.title = dateFormatter.string(from: self.userInformation.myLDAPServers.tickets.expire as Date) + " " + self.userInformation.myLDAPServers.currentServer + " NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersionString"]!) + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
+                            self.NoMADMenuTicketLife.title = dateFormatter.string(from: self.userInformation.myLDAPServers.tickets.expire as Date) + " " + self.userInformation.myLDAPServers.currentServer + " NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersion"] ?? Bundle.main.infoDictionary!["CFBundleShortVersionString"] ?? "") + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
                             self.statusItem.toolTip = defaults.string(forKey: Preferences.hideExpirationMessage) ?? "PasswordDoesNotExpire".translate
                             self.NoMADMenuPasswordExpires.title = defaults.string(forKey: Preferences.hideExpirationMessage) ?? "PasswordDoesNotExpire".translate
                         }
                     } else {
                         self.statusItem.image = self.iconOffOff
                         
-                        self.NoMADMenuTicketLife.title = "NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersionString"]!) + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
+                        self.NoMADMenuTicketLife.title = "NoMAD Version: " + String(describing: Bundle.main.infoDictionary!["CFBundleShortVersion"] ?? Bundle.main.infoDictionary!["CFBundleShortVersionString"] ?? "") + " " +  String(describing: Bundle.main.infoDictionary!["CFBundleVersion"]!)
 
                         // if online we don't set a status message
 
@@ -1396,6 +1418,9 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
             
             if let expireDate = defaults.object(forKey: Preferences.lastCertificateExpiration) as? Date {
                 if expireDate != Date.distantPast {
+                    let dateFormatter = DateFormatter()
+                    dateFormatter.dateStyle = .medium
+                    dateFormatter.timeStyle = .short
                     NoMADMenuGetCertificateDate.title = dateFormatter.string(from: expireDate)
                 } else {
                     NoMADMenuGetCertificateDate.title = "No Certs"
@@ -1430,3 +1455,4 @@ class NoMADMenuController: NSObject, @MainActor LoginWindowDelegate, PasswordCha
         //stopMenuAnimationTimer()
     }
 }
+

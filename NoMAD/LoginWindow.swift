@@ -8,6 +8,7 @@
 
 import Cocoa
 
+@MainActor
 protocol LoginWindowDelegate {
     func updateUserInfo()
 }
@@ -134,7 +135,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     signInSpinner.stopAnimation(nil)
                     logInButton.isEnabled = true
                     myLogger.log(.base, myError!)
-                    EXIT_FAILURE
                 //
                 default:
                     let alertController = NSAlert()
@@ -144,7 +144,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     signInSpinner.stopAnimation(nil)
                     logInButton.isEnabled = true
                     myLogger.log(.base, myError!)
-                    EXIT_FAILURE
                 }
                 return
             }
@@ -153,11 +152,11 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             // Checks if console password is correct.
             let consoleUserPasswordResult = noMADUser.checkCurrentConsoleUserPassword(currentPassword)
             // Checks if keychain password is correct
-            let keychainPasswordIsCorrect = try noMADUser.checkKeychainPassword(currentPassword)
+            _ = try noMADUser.checkKeychainPassword(currentPassword)
             // Check if we want to store the password in the keychain.
             let useKeychain = defaults.bool(forKey: Preferences.useKeychain)
             // Check if we want to sync the console user's password with the remote AD password.
-            // Only used if console user is not AD.
+            // Only used if console user is not an AD account.
             var doLocalPasswordSync = false
             
             if defaults.bool(forKey: Preferences.localPasswordSync) {
@@ -297,8 +296,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                     signInSpinner.isHidden = true
                     signInSpinner.stopAnimation(nil)
                     logInButton.isEnabled = true
-                    EXIT_FAILURE
-                    // TODO: figure out if this is the proper way to handle this.
                     return
                 }
                 
@@ -323,8 +320,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                             self.signInSpinner.isHidden = true
                             self.signInSpinner.stopAnimation(nil)
                             self.logInButton.isEnabled = true
-                            EXIT_FAILURE
-                            // TODO: figure out if this is the proper way to handle this.
                             return
                         }
                         myLogger.log(.base, "Local password is right. Syncing.")
@@ -344,8 +339,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                             self.signInSpinner.isHidden = true
                             self.signInSpinner.stopAnimation(nil)
                             self.logInButton.isEnabled = true
-                            EXIT_FAILURE
-                            // TODO: figure out if this is the proper way to handle this.
                             return
                         }
                         
@@ -383,7 +376,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             alertController.messageText = nomadUserError.description
             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
             myLogger.log(.base, myError!)
-            EXIT_FAILURE
             self.Password.stringValue = ""
             signInSpinner.isHidden = true
             signInSpinner.stopAnimation(nil)
@@ -394,7 +386,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             alertController.messageText = "Unknown error."
             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
             myLogger.log(.base, myError!)
-            EXIT_FAILURE
             self.Password.stringValue = ""
             signInSpinner.isHidden = true
             signInSpinner.stopAnimation(nil)
@@ -445,7 +436,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
                 changePasswordSpinner.isHidden = true
                 changePasswordSpinner.stopAnimation(nil)
                 changePasswordButton.isEnabled = true
-                EXIT_FAILURE
             } else {
                 let alertController = NSAlert()
                 alertController.messageText = "PasswordChangeSuccessful".translate
@@ -490,8 +480,6 @@ class LoginWindow: NSWindowController, NSWindowDelegate {
             let alertController = NSAlert()
             alertController.messageText = "PasswordMismatch".translate
             alertController.beginSheetModal(for: self.window!, completionHandler: nil)
-            EXIT_FAILURE
-            
         }
         
         // fire off the SignInCommand script if there is one
